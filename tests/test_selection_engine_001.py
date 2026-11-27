@@ -267,13 +267,23 @@ class TestGate:
         ranking.save_ranks(_ranks(), data_dir)
         return live.apply_scanner_gate(sig, "AAA.NS", "ok", data_dir)
 
-    def test_veto_is_logged_and_enforced(self, data_dir):
+    def _enforce(self, data_dir):
+        scorecard._write_json(data_dir / "gate_state.json", {"enforce": True})
+
+    def test_default_is_log_only_but_still_annotates_and_logs(self, data_dir):
         sig, reason = self._gate(data_dir, self._sig("BUY"))
-        assert sig is None and reason.startswith("selection_gate_")
+        assert sig is not None and reason == "ok"                      # would be vetoed, but not enforced yet
+        assert sig.selection_dir_rank == pytest.approx(0.10)
         row = json.loads((data_dir / "gate_log.jsonl").read_text().splitlines()[0])
         assert row["vetoed"] is True and row["symbol"] == "AAA"
 
+    def test_veto_is_enforced_once_the_gate_has_earned_it(self, data_dir):
+        self._enforce(data_dir)
+        sig, reason = self._gate(data_dir, self._sig("BUY"))
+        assert sig is None and reason.startswith("selection_gate_")
+
     def test_pass_annotates_ranks(self, data_dir):
+        self._enforce(data_dir)
         sig, reason = self._gate(data_dir, self._sig("SHORT"))
         assert sig is not None and sig.selection_dir_rank == pytest.approx(0.10)
 
@@ -284,10 +294,12 @@ class TestGate:
         assert (data_dir / "gate_log.jsonl").exists()
 
     def test_engine_signals_are_never_vetoed(self, data_dir):
+        self._enforce(data_dir)
         sig, _ = self._gate(data_dir, self._sig("BUY", strategy=S.STRATEGY_NAME))
         assert sig is not None
 
     def test_gate_stops_enforcing_when_vetoed_names_do_better(self, fs, data_dir):
+        self._enforce(data_dir)
         col = {s.replace(".NS", ""): s for s in fs.symbols}
         date_i = fs.n - 40
         d = fs.dates[date_i].date().isoformat()
@@ -305,11 +317,11 @@ class TestGate:
         assert state["vetoed_n"] == 60 and state["passed_n"] == 60
         assert state["enforce"] is False and scorecard.gate_enforced(data_dir) is False
 
-    def test_gate_keeps_enforcing_without_enough_evidence(self, fs, data_dir):
+    def test_gate_state_does_not_change_without_enough_evidence(self, fs, data_dir):
         scorecard._append_jsonl(data_dir / "gate_log.jsonl",
                                 {"date": fs.dates[-10].date().isoformat(), "symbol": "S001", "direction": "BUY",
                                  "vetoed": True, "price": 100.0})
-        assert scorecard.score_gate(fs, data_dir)["enforce"] is True
+        assert scorecard.score_gate(fs, data_dir)["enforce"] is False
 
 
 # ── signal construction and bridge ───────────────────────────────────────────

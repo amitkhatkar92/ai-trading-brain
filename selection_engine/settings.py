@@ -65,8 +65,14 @@ ENGINE_BUDGET_SHARE = 0.20    # per-position slice of deployable capital: five l
 ENGINE_RISK_PCT = 0.005       # max loss at the stop per position, % of total capital (2x the standard 0.25%)
 
 # ── scanner gate on the signals the scanner already produces ────────────────
-# 666 real BUY candidates: bottom 30% by direction rank lost 0.93% more (t=2.5);
-# the top quartile by size rank lost -3.4% vs -1.3..-1.9% for the rest.
+# The thresholds came from 666 real BUY candidates (bottom 30% by direction rank lost 0.93% more,
+# t=2.5; top size quartile lost -3.4% vs -1.3..-1.9%), but they were fitted on that same data. Out of
+# sample (re-run 2026-11-27 on 586 corrected candidates, split at 15 Oct) the passed-minus-vetoed
+# difference was +0.70% (t=1.57) in the first half and +0.06% (t=0.10) in the second, and the SHORT
+# rule has no evidence (2 scanner shorts). So the gate starts log-only: it records every decision,
+# resolves it against the next session, and switches itself on only when passed names beat vetoed
+# names by GATE_DISABLE_IF_VETOED_BETTER_BY on its own forward log (and off again if that reverses).
+GATE_ENFORCE_DEFAULT = False
 GATE_BUY_MIN_DIR_RANK = 0.30
 GATE_BUY_MAX_MAG_RANK = 0.85
 GATE_SHORT_MAX_DIR_RANK = 0.70

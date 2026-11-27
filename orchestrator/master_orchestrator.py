@@ -5689,7 +5689,8 @@ class MasterOrchestrator:
         # V3 shadow above, so it judges the state this scan just produced.
         try:
             from analysis.pipeline_health_monitor import run_pipeline_health_check
-            _ph = run_pipeline_health_check()
+            _ph = run_pipeline_health_check(
+                holdings_audit=getattr(self.order_manager, "audit_untracked_holdings", None))
             log.info("[PipelineHealth] overall=%s issues=%s repaired_rows=%s",
                      _ph.get("overall"), _ph.get("issues"), _ph.get("repaired_rows"))
         except Exception as _ph_exc:
@@ -5729,15 +5730,14 @@ class MasterOrchestrator:
             return
         try:
             from selection_engine import settings as _se_cfg
+            from selection_engine.live import latest_price as _se_price
             _engine_pos = [o for o in self.order_manager.get_open_orders()
                            if getattr(o, "strategy", "") == _se_cfg.STRATEGY_NAME]
             for rec in _engine_pos:
-                try:
-                    from data_feeds import get_feed_manager as _gfm_se
-                    _q_se = _gfm_se().get_quote(f"{rec.symbol}.NS")
-                    _ltp_se = float(_q_se.ltp) if (_q_se and _q_se.ltp and _q_se.ltp > 0) else rec.entry_price
-                except Exception:
+                _ltp_se = _se_price(rec.symbol)
+                if _ltp_se is None:
                     _ltp_se = rec.entry_price
+                    log.warning("[SelectionEngine] no live price for %s; booking the exit at entry price.", rec.symbol)
                 if self.order_manager.close_position(rec.order_id, _ltp_se, reason="SELECTION_ENGINE_TIME_EXIT"):
                     log.info("[SelectionEngine] Time exit %s %s @ %.2f", rec.direction, rec.symbol, _ltp_se)
                 else:

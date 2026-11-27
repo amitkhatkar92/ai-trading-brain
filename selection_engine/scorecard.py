@@ -250,8 +250,8 @@ def score_gate(fs: FeatureSet, data_dir: Path = S.DATA_DIR) -> Dict[str, Any]:
         resolved.append({"vetoed": bool(r["vetoed"]), "ret": ret * (1.0 if r["direction"] == "BUY" else -1.0)})
     v = [x["ret"] for x in resolved if x["vetoed"]]
     p = [x["ret"] for x in resolved if not x["vetoed"]]
-    prev = _read_json(data_dir / "gate_state.json", {"enforce": True})
-    enforce = bool(prev.get("enforce", True))
+    prev = _read_json(data_dir / "gate_state.json", {"enforce": S.GATE_ENFORCE_DEFAULT})
+    enforce = bool(prev.get("enforce", S.GATE_ENFORCE_DEFAULT))
     diff = (float(np.mean(v)) - float(np.mean(p))) if v and p else None
     if len(v) >= S.GATE_MIN_RESOLVED and len(p) >= S.GATE_MIN_RESOLVED and diff is not None:
         if enforce and diff > S.GATE_DISABLE_IF_VETOED_BETTER_BY:
@@ -266,4 +266,5 @@ def score_gate(fs: FeatureSet, data_dir: Path = S.DATA_DIR) -> Dict[str, Any]:
 
 
 def gate_enforced(data_dir: Path = S.DATA_DIR) -> bool:
-    return bool(_read_json(data_dir / "gate_state.json", {"enforce": True}).get("enforce", True))
+    return bool(_read_json(data_dir / "gate_state.json", {"enforce": S.GATE_ENFORCE_DEFAULT})
+                .get("enforce", S.GATE_ENFORCE_DEFAULT))

@@ -367,6 +367,25 @@ def check_stores(ctx: HealthContext) -> Dict[str, Any]:
                    stale=len(stale))
 
 
+def check_untracked_holdings(audit: Optional[Callable[[], Optional[List[Dict[str, Any]]]]]) -> Dict[str, Any]:
+    """Does the broker hold anything the order manager does not track (or the reverse)?
+
+    Shares with no tracked order have no stop, no target and no carry expiry, and they tie up
+    cash: SBIN, TATACONSUM and COALINDIA sat like that for weeks after exits that were journaled
+    as done but never executed."""
+    if audit is None:
+        return _result("untracked_holdings", INFO, "no holdings audit available")
+    rows = audit()
+    if rows is None:
+        return _result("untracked_holdings", INFO, "broker books not readable (paper mode or API error)")
+    if not rows:
+        return _result("untracked_holdings", OK, "broker holdings match tracked positions")
+    parts = [f"{r['symbol']} broker {r['broker_qty']} vs tracked {r['tracked_qty']}" for r in rows]
+    value = sum(r.get("value", 0.0) for r in rows)
+    return _result("untracked_holdings", WARN, "; ".join(parts) + f" (about Rs {value:,.0f})",
+                   symbols=len(rows), value=round(value, 2))
+
+
 # ── repair ───────────────────────────────────────────────────────────────────
 
 def _default_price_repair(symbols: List[str], today: str) -> int:
@@ -426,6 +445,7 @@ def run_pipeline_health_check(
     ctx: Optional[HealthContext] = None,
     repair_fn: Optional[Callable[[List[str], str], int]] = None,
     notifier: Any = None,
+    holdings_audit: Optional[Callable[[], Optional[List[Dict[str, Any]]]]] = None,
 ) -> Dict[str, Any]:
     """Run every check, repair missing price bars, alert on change. Never raises."""
     try:
@@ -462,6 +482,7 @@ def run_pipeline_health_check(
                             ("trading_calendar", check_trading_calendar),
                             ("learning_stores", check_stores)):
             results.append(_safe(name, lambda check=check: check(ctx)))
+        results.append(_safe("untracked_holdings", lambda: check_untracked_holdings(holdings_audit)))
 
         overall = max((r["status"] for r in results), key=_SEVERITY.get)
         issues = {r["name"]: r for r in results if r["status"] in _ISSUES}

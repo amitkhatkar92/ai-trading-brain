@@ -139,6 +139,20 @@ def _default_prices(symbols: List[str]) -> Dict[str, float]:
     return _do_fetch_prices(symbols)
 
 
+def latest_price(symbol: str) -> Optional[float]:
+    """Live last price for one name, or None. Goes through the batch quote path the scanner uses,
+    which resolves the whole expanded universe (single get_quote only knows ~90 hand-mapped names
+    and otherwise falls to Yahoo). Does not touch the scanner's caches."""
+    try:
+        from data_feeds import get_feed_manager
+        sym = f"{_bare(symbol)}.NS"
+        q = get_feed_manager().get_multiple_quotes([sym]).get(sym)
+        ltp = float(getattr(q, "ltp", 0.0) or 0.0)
+        return ltp if ltp > 0 else None
+    except Exception:
+        return None
+
+
 def build_signal(symbol: str, side: str, entry: Dict[str, Any], price: float, rr: float = S.TARGET_RR):
     """One engine pick as a TradeSignal. side is 'SHORT' or 'LONG'."""
     from models.trade_signal import SignalDirection, SignalStrength, SignalType, TradeSignal

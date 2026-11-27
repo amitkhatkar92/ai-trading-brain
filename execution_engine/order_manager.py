@@ -63,6 +63,16 @@ def _round_to_tick(price: float, tick_size: float = NSE_EQUITY_TICK_SIZE) -> flo
     return round(round(price / tick_size) * tick_size, 2)
 
 
+def _sl_limit_price(close_dir: str, stop: float) -> float:
+    """Limit leg of a stop-limit order, on the side that still fills after the trigger.
+
+    A SELL stop (protecting a long) triggers as price falls, so its limit sits below the
+    trigger. A BUY stop (protecting a short) triggers as price rises, so its limit must sit
+    above the trigger: a BUY stop-limit with the limit under the trigger is rejected by the
+    exchange or, if accepted, never fills."""
+    return stop * (1.005 if close_dir == "BUY" else 0.995)
+
+
 def _resolve_tick_size(symbol: str) -> float:
     """
     DTA-TICK-SIZE-001 follow-up: a blanket 0.05 assumption is unsafe — some
@@ -1301,6 +1311,96 @@ class OrderManager:
             pass
         return record
 
+    def audit_untracked_holdings(self) -> Optional[List[Dict[str, Any]]]:
+        """Read-only: where does the broker's book disagree with the orders this system tracks?
+
+        Signed quantity per symbol at the broker (settled holdings plus the day's positions) is
+        compared with the signed quantity of tracked, filled open orders. A symbol the broker holds
+        but nothing tracks has no stop, no target and no carry expiry (SBIN, TATACONSUM and
+        COALINDIA sat like that for weeks). Returns a list of {symbol, broker_qty, tracked_qty,
+        diff, value}, [] when everything agrees, or None when the books could not be read (paper
+        mode, no broker, API error). Never places, changes or cancels anything."""
+        if self._paper_mode or not self._broker or not hasattr(self._broker, "get_positions") \
+                or not hasattr(self._broker, "get_portfolio"):
+            return None
+        try:
+            pos = self._broker.get_positions()
+            hold = self._broker.get_portfolio()
+            if not (isinstance(pos, dict) and pos.get("status") == "success"
+                    and isinstance(hold, dict) and hold.get("status") == "success"):
+                return None
+            broker: Dict[str, float] = {}
+            price: Dict[str, float] = {}
+            for row in hold.get("data") or []:
+                sym = str(row.get("tradingSymbol", "")).upper()
+                if sym:
+                    broker[sym] = broker.get(sym, 0) + int(row.get("totalQty") or 0)
+                    price[sym] = float(row.get("lastTradedPrice") or 0.0)
+            for row in pos.get("data") or []:
+                sym = str(row.get("tradingSymbol", "")).upper()
+                if sym:
+                    broker[sym] = broker.get(sym, 0) + int(row.get("netQty") or 0)
+            tracked: Dict[str, int] = {}
+            for rec in self._orders.values():
+                if rec.status not in ("open", "closing"):
+                    continue
+                if str(rec.fill_status).upper() in ("PENDING", "REJECTED", "CANCELLED"):
+                    continue
+                sign = 1 if rec.direction == "BUY" else -1
+                tracked[rec.symbol.upper()] = tracked.get(rec.symbol.upper(), 0) + sign * int(rec.quantity)
+            out = []
+            for sym in sorted(set(broker) | set(tracked)):
+                diff = broker.get(sym, 0) - tracked.get(sym, 0)
+                if diff:
+                    out.append({"symbol": sym, "broker_qty": broker.get(sym, 0),
+                                "tracked_qty": tracked.get(sym, 0), "diff": diff,
+                                "value": round(abs(diff) * price.get(sym, 0.0), 2)})
+            return out
+        except Exception as exc:
+            log.warning("[HoldingsAudit] could not read the broker books: %s", exc)
+            return None
+
+    def _exit_order_rejected(self, exit_order_id: Optional[str]) -> Optional[str]:
+        """Detail string when the broker definitively reports an exit order REJECTED/CANCELLED, else None.
+
+        An accepted order id is not an executed exit: the exchange or RMS can still reject it
+        afterwards. COALINDIA (2026-11-16) was journaled closed at 11:28 with no SELL ever executed,
+        leaving 8 real shares untracked. Only a definitive negative status counts; any uncertainty
+        (pending, API error, unsupported broker, paper mode) returns None so behaviour is unchanged."""
+        if (self._paper_mode or not self._broker or not exit_order_id
+                or str(exit_order_id).startswith(("SIM_", "PHANTOM"))
+                or not hasattr(self._broker, "get_fill_details")):
+            return None
+        try:
+            for attempt in range(3):
+                fill = self._broker.get_fill_details(exit_order_id) or {}
+                status = str(fill.get("status", "")).upper()
+                if status in ("REJECTED", "CANCELLED"):
+                    return f"{status}: {fill.get('detail', '') or ''}".strip()
+                if status in ("FILLED", "PARTIALLY_FILLED"):
+                    return None
+                if attempt < 2:
+                    time.sleep(1.0)
+        except Exception as exc:
+            log.debug("[ExitVerify] status check failed for %s: %s", exit_order_id, exc)
+        return None
+
+    def _alert_exit_rejected(self, rec: "OrderRecord", exit_order_id: str, detail: str) -> None:
+        log.error("[ExitRejected] %s %s exit order %s was %s — position kept OPEN, will retry.",
+                  rec.symbol, rec.order_id, exit_order_id, detail)
+        alerted = self.__dict__.setdefault("_exit_reject_alerted", set())
+        if rec.order_id in alerted:
+            return
+        alerted.add(rec.order_id)
+        try:
+            from notifications.notifier_manager import get_notifier
+            get_notifier().send_alert(
+                f"⚠️ <b>[ExitRejected]</b> The exit for <b>{rec.symbol}</b> ({rec.order_id}) was "
+                f"{detail}. The position is still open at the broker; the system will retry."
+            )
+        except Exception:
+            pass
+
     def close_position(self, order_id: str,
                         exit_price: float,
                         reason: str = "manual") -> bool:
@@ -1358,6 +1458,10 @@ class OrderManager:
             self._cancel_broker_sl(rec)
             _exit_order_id = self._broker_place(rec.symbol, close_dir, rec.quantity, exit_price,
                                                 order_type="MARKET", product_type=rec.product_type)
+            _exit_rejected = self._exit_order_rejected(_exit_order_id)
+            if _exit_rejected:
+                self._alert_exit_rejected(rec, _exit_order_id, _exit_rejected)
+                return False
         # D-001: If live broker rejected the exit order, do NOT mark closed — position
         # stays open in local state so TradeMonitor will retry on the next cycle.
         if not self._paper_mode and not _phantom_exit and _exit_order_id is None:
@@ -1724,7 +1828,9 @@ class OrderManager:
                         transaction_type = close_dir,
                         quantity         = filled,
                         trigger_price    = _round_to_tick(rec.stop_loss, _resolve_tick_size(rec.symbol)),
-                        price            = _round_to_tick(rec.stop_loss * 0.995, _resolve_tick_size(rec.symbol)),
+                        price            = _round_to_tick(_sl_limit_price(close_dir, rec.stop_loss),
+                                                          _resolve_tick_size(rec.symbol)),
+                        product_type     = rec.product_type,
                     )
                     rec.sl_order_id = new_sl_id or ""
                     log.info(
@@ -2482,6 +2588,11 @@ class OrderManager:
                 log.info("[OrderManager] [SIM] CANCEL limit order %s (%s)",
                          order_id, rec.symbol)
 
+            # The stop was placed alongside the entry; left alive after the entry is
+            # cancelled it can trigger on its own and open a position in the opposite
+            # direction (a BUY stop for a short that never filled opens a long).
+            self._cancel_broker_sl(rec)
+
             # Mark cancelled, zero PnL (order never filled in the real sense)
             rec.status    = "cancelled"
             rec.closed_at = now
@@ -3206,7 +3317,7 @@ class OrderManager:
                 symbol=sig.symbol, exchange="NSE",
                 transaction_type=close_dir, quantity=qty,
                 trigger_price=_round_to_tick(sig.stop_loss, _tick),
-                price=_round_to_tick(sig.stop_loss * 0.995, _tick),
+                price=_round_to_tick(_sl_limit_price(close_dir, sig.stop_loss), _tick),
                 product_type=product_type,
             )
         # D9-005: broker connected but lacks SL method — operator must be aware
@@ -3764,6 +3875,11 @@ class OrderManager:
                                 rec.symbol, _cnc_close_dir, rec.quantity, exit_price,
                                 order_type="MARKET", product_type="CNC",
                             )
+                            if _cnc_exit_oid:
+                                _cnc_rejected = self._exit_order_rejected(_cnc_exit_oid)
+                                if _cnc_rejected:
+                                    self._alert_exit_rejected(rec, _cnc_exit_oid, _cnc_rejected)
+                                    _cnc_exit_oid = None
                             if not _cnc_exit_oid:
                                 log.error(
                                     "[CarryExpiry] CNC exit order FAILED for %s %s — "
