@@ -66,6 +66,7 @@ def record_no_signal(
             "regime":              regime_str,
             "vix":                 float(getattr(snapshot, "vix", 0) or 0),
             "ltp":                 ltp,
+            "price_is_live":       stock.get("price_is_live"),
             "rsi":                 float(stock.get("rsi", 0) or 0),
             "volume_ratio":        float(stock.get("volume_ratio", 0) or 0),
             "atr":                 float(stock.get("atr", 0) or 0),

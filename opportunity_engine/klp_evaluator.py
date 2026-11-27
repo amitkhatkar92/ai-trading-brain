@@ -500,6 +500,7 @@ def _build_obs_record(
         "total_signals_this_cycle":     total_signals,
         # ── Target / SL / RR (READ from TradeSignal — no new formula) ────────
         "reference_entry":              entry,
+        "price_is_live":                getattr(sig, "price_is_live", None),
         "knowledge_stop_loss":          stop,
         "knowledge_target":             target,
         "knowledge_RR":                 rr,

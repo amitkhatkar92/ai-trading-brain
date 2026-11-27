@@ -69,6 +69,12 @@ OUTCOME_EXPIRED   = "OUTCOME_EXPIRED"
 OUTCOME_PENDING   = "OUTCOME_PENDING"
 OUTCOME_NO_DATA   = "OUTCOME_NO_DATA"
 
+# Written instead of an outcome when the observation's reference price was not a
+# real price for its session (simulated / stale fallback). Readers of
+# OUTCOME_UPDATE / SCAN_NO_SETUP_OUTCOME never see it, so no return is measured
+# from a bad base price; the original numbers are not computed at all.
+OUTCOME_INVALID_ENTRY_EVENT = "OUTCOME_INVALID_ENTRY"
+
 
 class KLPOutcomeEngine:
     """
@@ -90,12 +96,50 @@ class KLPOutcomeEngine:
         pit_dir: Optional[Path] = None,
         _ohlcv_fetcher=None,
         _today: Optional[date] = None,
+        _entry_checker=None,
     ) -> None:
         self._data_dir     = Path(data_dir) if data_dir else _DEFAULT_DATA_DIR
         self._pit_dir      = Path(pit_dir) if pit_dir else (self._data_dir.parent / "audit" / "dta041")
         self._ohlcv_fetcher = _ohlcv_fetcher or _fetch_ohlcv_yfinance
         self._today        = _today
         self._outcomes_written: Set[str] = set()   # instance-level dedup
+        # Injectable like _ohlcv_fetcher: (symbol, trading_date, entry, price_is_live) -> dict
+        self._entry_checker = _entry_checker or _default_entry_checker
+
+    def _entry_is_invalid(self, obs: Dict[str, Any], entry: Any) -> Optional[Dict[str, Any]]:
+        """Return the check result when the observation's price is provably bad, else None.
+
+        Never raises: a failing check means "cannot tell", which is not invalid.
+        """
+        try:
+            check = self._entry_checker(
+                (obs.get("symbol") or "").strip(),
+                obs.get("trading_date", ""),
+                entry,
+                obs.get("price_is_live"),
+            )
+        except Exception:
+            return None
+        return check if check.get("status") == "INVALID" else None
+
+    def _build_invalid_entry_record(
+        self, obs: Dict[str, Any], check: Dict[str, Any], observation_event_type: str,
+    ) -> Dict[str, Any]:
+        _obs_id = obs.get("observation_id") or obs.get("obs_id", "")
+        return {
+            "obs_id":                 _obs_id,
+            "observation_id":         _obs_id,
+            "event_type":             OUTCOME_INVALID_ENTRY_EVENT,
+            "observation_event_type": observation_event_type,
+            "ts_utc":                 datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "trading_date":           obs.get("trading_date", ""),
+            "symbol":                 obs.get("symbol", ""),
+            "direction":              obs.get("direction", ""),
+            "reference_entry":        obs.get("reference_entry") or obs.get("ltp"),
+            "entry_check":            check,
+            "outcome_version":        "KLP_OUTCOME_INVALID_ENTRY_v1",
+            "no_lookahead":           True,
+        }
 
     # ─────────────────────────────────────────────────────────────────────────
     # Public API
@@ -162,6 +206,7 @@ class KLPOutcomeEngine:
             "skipped_pending":   0,
             "skipped_no_data":   0,
             "skipped_dedup":     0,
+            "invalid_entry":     0,
             "error":             None,
         }
 
@@ -178,6 +223,16 @@ class KLPOutcomeEngine:
                 obs_id = obs.get("observation_id") or obs.get("obs_id", "")
                 if obs_id in self._outcomes_written:
                     summary["skipped_dedup"] += 1
+                    continue
+
+                _bad = self._entry_is_invalid(obs, obs.get("reference_entry"))
+                if _bad is not None:
+                    self._write_record(
+                        self._build_invalid_entry_record(obs, _bad, "KNOWLEDGE_OBSERVATION"),
+                        date_str,
+                    )
+                    self._outcomes_written.add(obs_id)
+                    summary["invalid_entry"] += 1
                     continue
 
                 result = self._compute_outcome(obs)
@@ -206,6 +261,16 @@ class KLPOutcomeEngine:
                 obs_id = obs.get("observation_id") or obs.get("obs_id", "")
                 if obs_id in self._outcomes_written:
                     summary["skipped_dedup"] += 1
+                    continue
+
+                _bad = self._entry_is_invalid(obs, obs.get("ltp") or obs.get("reference_ltp"))
+                if _bad is not None:
+                    self._write_record(
+                        self._build_invalid_entry_record(obs, _bad, "SCAN_NO_SETUP"),
+                        date_str,
+                    )
+                    self._outcomes_written.add(obs_id)
+                    summary["invalid_entry"] += 1
                     continue
 
                 result = self._compute_no_setup_outcome(obs)
@@ -306,6 +371,13 @@ class KLPOutcomeEngine:
                 direction = (s_details.get("direction") or "BUY").upper()
                 if entry <= 0 and s_details.get("entry"):
                     entry = float(s_details.get("entry") or 0.0)
+
+                # PIT lineages have no outcome record type to write an
+                # invalid-entry marker into, so a bad price is simply left
+                # without an outcome (the check is a cheap local lookup).
+                if self._entry_is_invalid({"symbol": symbol, "trading_date": trading_date}, entry) is not None:
+                    summary["invalid_entry"] = summary.get("invalid_entry", 0) + 1
+                    continue
 
                 target = k_details.get("target")
                 stop = k_details.get("stop")
@@ -431,7 +503,10 @@ class KLPOutcomeEngine:
                 except json.JSONDecodeError:
                     continue
                 et = rec.get("event_type", "")
-                if et == "OUTCOME_UPDATE":
+                if et == "OUTCOME_UPDATE" or (
+                    et == OUTCOME_INVALID_ENTRY_EVENT
+                    and rec.get("observation_event_type") == "KNOWLEDGE_OBSERVATION"
+                ):
                     completed_obs_ids.add(rec.get("observation_id") or rec.get("obs_id", ""))
                 elif et == "KNOWLEDGE_OBSERVATION":
                     all_obs.append(rec)
@@ -553,7 +628,10 @@ class KLPOutcomeEngine:
                 except json.JSONDecodeError:
                     continue
                 et = rec.get("event_type", "")
-                if et == "SCAN_NO_SETUP_OUTCOME":
+                if et == "SCAN_NO_SETUP_OUTCOME" or (
+                    et == OUTCOME_INVALID_ENTRY_EVENT
+                    and rec.get("observation_event_type") == "SCAN_NO_SETUP"
+                ):
                     completed_ids.add(rec.get("observation_id") or rec.get("obs_id", ""))
                 elif et == "SCAN_NO_SETUP":
                     candidates.append(rec)
@@ -881,6 +959,13 @@ def _fetch_ohlcv_yfinance(
         return bars[:horizon_days]
     except Exception:
         return []
+
+
+def _default_entry_checker(
+    symbol: str, trading_date: str, entry: Any, price_is_live: Optional[bool] = None,
+) -> Dict[str, Any]:
+    from data_integrity.reference_entry_validity import check_reference_entry
+    return check_reference_entry(symbol, trading_date, entry, price_is_live)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

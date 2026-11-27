@@ -1463,9 +1463,11 @@ def _live_watchlist(extended: bool = False) -> List[Dict[str, Any]]:
         real_ltp = live_prices.get(s["symbol"].strip(), 0.0)
         if real_ltp > 0:
             live_ltp = real_ltp
+            price_source = "LIVE"
         else:
             noise    = rng.uniform(-0.008, 0.008)
             live_ltp = round(s["base_ltp"] * (1 + noise), 2)
+            price_source = "SIMULATED"
 
         vol_jitter = round(s["volume_ratio"] + rng.uniform(-0.2, 0.2), 2)
         rsi_jitter = round(s["rsi"]          + rng.uniform(-2,   2),   1)
@@ -1476,6 +1478,8 @@ def _live_watchlist(extended: bool = False) -> List[Dict[str, Any]]:
             # silently bypassing the SL Integrity Gate for all scanner symbols.
             "symbol":       s["symbol"].strip(),
             "ltp":          live_ltp,
+            "price_source": price_source,
+            "price_is_live": price_source == "LIVE",
             "resistance":   s["resistance"],
             "support":      s["support"],
             "volume_ratio": max(0.1, vol_jitter),
@@ -2288,6 +2292,12 @@ class EquityScannerAI:
         corporate_event_available = stock.get("corporate_event_available", False)
         if extra_strategies is None:
             extra_strategies = []
+
+        # A price that was synthesised (no live quote this cycle) is not a market
+        # price: any entry/stop/target built from it, and any return later
+        # measured from it, is fiction. Never generate a signal from one.
+        if stock.get("price_source") == "SIMULATED":
+            return None, "simulated_price"
 
         # ── Volatility guard ──────────────────────────────────────────
         # Skip signal if market is too noisy for reliable mean-reversion entries.
