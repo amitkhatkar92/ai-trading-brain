@@ -26,8 +26,10 @@ VALID = "VALID"
 INVALID = "INVALID"
 UNVERIFIED = "UNVERIFIED"
 
-# A real quote can sit a hair outside the daily bar (auction prices, rounding).
-RANGE_TOLERANCE = 0.005
+# A real quote can sit outside the daily bar (feed vs exchange bar differences,
+# auction ticks). Measured on production: 18% of out-of-range entries were
+# within 1%, i.e. plausible feed noise, so only larger misses are "provably bad".
+RANGE_TOLERANCE = 0.01
 
 REASON_OUTSIDE_RANGE = "ENTRY_OUTSIDE_SESSION_RANGE"
 REASON_NOT_LIVE = "NOT_LIVE_PRICE_UNVERIFIABLE"

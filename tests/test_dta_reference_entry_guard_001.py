@@ -73,6 +73,8 @@ def test_price_inside_session_range_is_valid(db):
 
 def test_price_just_outside_range_within_tolerance_is_valid(db):
     assert check_reference_entry("NESTLEIND", TRADE_DATE, 1371.5, db_path=db)["status"] == "VALID"
+    assert check_reference_entry("NESTLEIND", TRADE_DATE, 1382.0, db_path=db)["status"] == "VALID"
+    assert check_reference_entry("NESTLEIND", TRADE_DATE, 1390.0, db_path=db)["status"] == "INVALID"
 
 
 def test_stale_price_outside_range_is_invalid(db):
