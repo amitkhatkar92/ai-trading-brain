@@ -12,6 +12,7 @@ Scans for:
 
 from __future__ import annotations
 import random
+import os
 import threading as _threading
 import time
 from datetime import datetime
@@ -644,7 +645,7 @@ def _fetch_live_prices(symbols: List[str]) -> Dict[str, float]:
         _PRICE_REFRESH_RUNNING.set()
         t = _threading.Thread(
             target=_background_price_refresh,
-            args=(symbols,),
+            args=(_price_universe(symbols),),
             daemon=True,
             name="PriceRefresh",
         )
@@ -653,6 +654,78 @@ def _fetch_live_prices(symbols: List[str]) -> Dict[str, float]:
                   len(symbols))
 
     return snapshot   # stale or {} — never blocks the cycle
+
+
+# ── Scan-time price freshness ───────────────────────────────────────────────
+# Stale-while-revalidate (above) hands a scan the prices of the PREVIOUS fetch,
+# i.e. up to one scan interval old, and only ever fetched the static watchlist:
+# the ~100 prepared candidates were priced at the candidate file's base_ltp
+# (previous close), so signals, entries and KLP evidence were built on prices
+# hours old. A scan runs every 30-60 minutes, so it can afford one bounded
+# blocking fetch for the whole pool.
+_PREPARED_PRICE_SYMBOLS: set = set()           # symbols of the current prepared pool
+_SCAN_PRICE_REFRESH_TIMEOUT_S: float = 30.0    # bounded wait; falls back to the cache
+_PRICE_MAX_AGE_S: float = 300.0                # older than this is not a "live" price
+
+
+def _price_universe(symbols: List[str]) -> List[str]:
+    """Static symbols plus the prepared pool, de-duplicated, order preserved."""
+    merged = [s.strip() for s in symbols] + sorted(_PREPARED_PRICE_SYMBOLS)
+    return list(dict.fromkeys(merged))
+
+
+def _prices_are_fresh() -> bool:
+    with _PRICE_CACHE_LOCK:
+        return bool(_PRICE_CACHE) and (time.monotonic() - _PRICE_CACHE_TS) < _PRICE_MAX_AGE_S
+
+
+def _scan_price_refresh_enabled() -> bool:
+    # Unit tests must never reach the live feed.
+    return not os.environ.get("PYTEST_CURRENT_TEST")
+
+
+def _refresh_prices_for_scan(symbols: List[str]) -> bool:
+    """Fetch live quotes for the static list and the prepared pool when the cache is stale.
+
+    Waits at most _SCAN_PRICE_REFRESH_TIMEOUT_S; on timeout or an empty result the
+    existing cache is kept (the stale-while-revalidate behaviour). Never raises.
+    Returns True when the cache is fresh after the call.
+    """
+    global _PRICE_CACHE, _PRICE_CACHE_TS
+    try:
+        with _PRICE_CACHE_LOCK:
+            if _PRICE_CACHE and (time.monotonic() - _PRICE_CACHE_TS) < _PRICE_CACHE_TTL:
+                return True
+        universe = _price_universe(symbols)
+        result: Dict[str, float] = {}
+
+        def _fetch() -> None:
+            try:
+                result.update(_do_fetch_prices(universe))
+            except Exception as exc:
+                log.warning("[ScanPriceRefresh] fetch error: %s", exc)
+
+        t0 = time.monotonic()
+        worker = _threading.Thread(target=_fetch, daemon=True, name="ScanPriceRefresh")
+        worker.start()
+        worker.join(_SCAN_PRICE_REFRESH_TIMEOUT_S)
+        elapsed = time.monotonic() - t0
+        if worker.is_alive() or not result:
+            log.warning(
+                "[ScanPriceRefresh] requested=%d fetched=0 elapsed=%.1fs timed_out=%s "
+                "— keeping cached prices.", len(universe), elapsed, worker.is_alive(),
+            )
+            return False
+        with _PRICE_CACHE_LOCK:
+            _PRICE_CACHE = dict(result)
+            _PRICE_CACHE_TS = time.monotonic()
+        _PRICE_CACHE_READY.set()
+        log.info("[ScanPriceRefresh] requested=%d fetched=%d elapsed=%.1fs",
+                 len(universe), len(result), elapsed)
+        return True
+    except Exception as exc:
+        log.warning("[ScanPriceRefresh] failed: %s — keeping cached prices.", exc)
+        return False
 
 
 # ── Module-level price pre-warm ─────────────────────────────────────────────
@@ -827,6 +900,15 @@ def _prepared_watchlist() -> List[Dict[str, Any]]:
         except Exception as _bf_exc:
             log.debug("[BaselineEnrichment] Backfill skipped: %s", _bf_exc)
 
+        # Price the whole pool with live quotes before it is evaluated; otherwise
+        # candidates keep the candidate file's base_ltp (previous close).
+        if _scan_price_refresh_enabled():
+            _PREPARED_PRICE_SYMBOLS.clear()
+            _PREPARED_PRICE_SYMBOLS.update(
+                str(c.get("symbol", "")).strip() for c in candidates if c.get("symbol")
+            )
+            _refresh_prices_for_scan([s["symbol"] for s in _BASE_WATCHLIST])
+
         from datetime import datetime, timezone as _tz
         now_utc = datetime.now(_tz.utc)
         expired_count      = 0
@@ -998,7 +1080,7 @@ def _prepared_watchlist() -> List[Dict[str, Any]]:
                 # the universe/watchlist snapshot was built) instead of this
                 # cycle's live quote -- lets rejection-outcome tracking flag
                 # unreliable prices instead of silently trusting them.
-                "price_is_live":    c["symbol"] in _PRICE_CACHE,
+                "price_is_live":    c["symbol"] in _PRICE_CACHE and _prices_are_fresh(),
                 "institutional_flow_score":     _inst_flow_score,
                 "institutional_flow_available": _inst_flow_score is not None,
                 "company_growth_score":         _growth_score,
@@ -1408,6 +1490,8 @@ def _live_watchlist(extended: bool = False) -> List[Dict[str, Any]]:
 
     source = _BASE_WATCHLIST + (_EXTENDED_WATCHLIST if extended else [])
     all_symbols = [s["symbol"] for s in source]
+    if _scan_price_refresh_enabled():
+        _refresh_prices_for_scan(all_symbols)
     live_prices = _fetch_live_prices(all_symbols)
 
     # ── PriceGuard: cold-start protection ───────────────────────────────────
@@ -1463,7 +1547,7 @@ def _live_watchlist(extended: bool = False) -> List[Dict[str, Any]]:
         real_ltp = live_prices.get(s["symbol"].strip(), 0.0)
         if real_ltp > 0:
             live_ltp = real_ltp
-            price_source = "LIVE"
+            price_source = "LIVE" if _prices_are_fresh() else "STALE"
         else:
             noise    = rng.uniform(-0.008, 0.008)
             live_ltp = round(s["base_ltp"] * (1 + noise), 2)
@@ -1563,6 +1647,7 @@ class EquityScannerAI:
                 cached_ltp = _PRICE_CACHE.get(row["symbol"], 0.0)
                 if cached_ltp > 0:
                     row["ltp"] = cached_ltp
+                    row["price_is_live"] = _prices_are_fresh()
                     _oe_io_counters["ltp_cache_hits"] += 1
                 else:
                     _oe_io_counters["ltp_cache_misses"] += 1

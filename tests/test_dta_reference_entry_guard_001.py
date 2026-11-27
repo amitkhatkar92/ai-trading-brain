@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import time
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -172,11 +173,73 @@ def test_checker_failure_fails_open(tmp_path, db):
 def test_missing_live_quote_is_tagged_simulated_and_yields_no_signal(monkeypatch):
     live = {"RELIANCE": 1307.0}
     monkeypatch.setattr(scanner, "_fetch_live_prices", lambda symbols: live)
+    monkeypatch.setattr(scanner, "_PRICE_CACHE", dict(live))
+    monkeypatch.setattr(scanner, "_PRICE_CACHE_TS", time.monotonic())
     rows = {r["symbol"]: r for r in scanner._live_watchlist()}
     assert rows["RELIANCE"]["price_source"] == "LIVE" and rows["RELIANCE"]["price_is_live"] is True
     simulated = next(r for s, r in rows.items() if s != "RELIANCE")
     assert simulated["price_source"] == "SIMULATED" and simulated["price_is_live"] is False
     assert scanner.EquityScannerAI()._identify_setup(simulated, None) == (None, "simulated_price")
+
+
+def test_old_cached_quote_is_real_but_not_live(monkeypatch):
+    live = {"RELIANCE": 1307.0}
+    monkeypatch.setattr(scanner, "_fetch_live_prices", lambda symbols: live)
+    monkeypatch.setattr(scanner, "_PRICE_CACHE", dict(live))
+    monkeypatch.setattr(scanner, "_PRICE_CACHE_TS", time.monotonic() - scanner._PRICE_MAX_AGE_S - 5)
+    row = next(r for r in scanner._live_watchlist() if r["symbol"] == "RELIANCE")
+    assert row["price_source"] == "STALE" and row["price_is_live"] is False
+
+
+# ── scan-time price refresh (prepared pool was priced at yesterday's close) ──
+
+def _fresh_cache(monkeypatch, prices, age_s=0.0):
+    monkeypatch.setattr(scanner, "_PRICE_CACHE", dict(prices))
+    monkeypatch.setattr(scanner, "_PRICE_CACHE_TS", time.monotonic() - age_s)
+
+
+def test_scan_refresh_fetches_static_and_prepared_symbols(monkeypatch):
+    _fresh_cache(monkeypatch, {"OLD": 1.0}, age_s=3600)
+    monkeypatch.setattr(scanner, "_PREPARED_PRICE_SYMBOLS", {"APLAPOLLO", "RUBICON"})
+    requested = []
+    monkeypatch.setattr(scanner, "_do_fetch_prices",
+                        lambda syms: requested.extend(syms) or {s: 100.0 for s in syms})
+    assert scanner._refresh_prices_for_scan(["RELIANCE   "]) is True
+    assert set(requested) == {"RELIANCE", "APLAPOLLO", "RUBICON"}
+    assert scanner._PRICE_CACHE["APLAPOLLO"] == 100.0 and "OLD" not in scanner._PRICE_CACHE
+    assert scanner._prices_are_fresh()
+
+
+def test_scan_refresh_is_a_noop_when_cache_is_fresh(monkeypatch):
+    _fresh_cache(monkeypatch, {"RELIANCE": 1307.0}, age_s=5)
+    monkeypatch.setattr(scanner, "_do_fetch_prices", lambda syms: pytest.fail("must not fetch"))
+    assert scanner._refresh_prices_for_scan(["RELIANCE"]) is True
+
+
+def test_scan_refresh_keeps_cache_on_empty_result_or_failure(monkeypatch):
+    _fresh_cache(monkeypatch, {"RELIANCE": 1307.0}, age_s=3600)
+    monkeypatch.setattr(scanner, "_do_fetch_prices", lambda syms: {})
+    assert scanner._refresh_prices_for_scan(["RELIANCE"]) is False
+    assert scanner._PRICE_CACHE == {"RELIANCE": 1307.0}
+
+    def boom(_syms):
+        raise RuntimeError("feed down")
+
+    monkeypatch.setattr(scanner, "_do_fetch_prices", boom)
+    assert scanner._refresh_prices_for_scan(["RELIANCE"]) is False
+    assert scanner._PRICE_CACHE == {"RELIANCE": 1307.0}
+
+
+def test_scan_refresh_gives_up_after_the_timeout(monkeypatch):
+    _fresh_cache(monkeypatch, {"RELIANCE": 1307.0}, age_s=3600)
+    monkeypatch.setattr(scanner, "_SCAN_PRICE_REFRESH_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(scanner, "_do_fetch_prices", lambda syms: time.sleep(0.5) or {"X": 1.0})
+    assert scanner._refresh_prices_for_scan(["RELIANCE"]) is False
+    assert scanner._PRICE_CACHE == {"RELIANCE": 1307.0}
+
+
+def test_refresh_is_disabled_under_pytest():
+    assert scanner._scan_price_refresh_enabled() is False
 
 
 # ── KLP observation carries the flag ────────────────────────────────────────
