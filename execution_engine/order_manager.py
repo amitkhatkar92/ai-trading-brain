@@ -155,6 +155,7 @@ PAPER_TRADE_LOG  = os.path.join(_DATA_DIR, "paper_trades.csv")
 # Provides position recovery on container restart independent of broker API.
 _LIVE_DIR        = os.path.join(_DATA_DIR, "live")
 LIVE_ORDER_LOG   = os.path.join(_LIVE_DIR, "live_orders.jsonl")
+_LIVE_RESTORE_WINDOW_DAYS = 14
 _JOURNAL_HEADER  = [
     "timestamp", "order_id", "symbol", "direction", "quantity",
     "entry_price", "stop_loss", "target", "strategy",
@@ -1331,15 +1332,18 @@ class OrderManager:
                 return None
             broker: Dict[str, float] = {}
             price: Dict[str, float] = {}
+            avg: Dict[str, float] = {}
             for row in hold.get("data") or []:
                 sym = str(row.get("tradingSymbol", "")).upper()
                 if sym:
                     broker[sym] = broker.get(sym, 0) + int(row.get("totalQty") or 0)
                     price[sym] = float(row.get("lastTradedPrice") or 0.0)
+                    avg[sym] = float(row.get("avgCostPrice") or 0.0)
             for row in pos.get("data") or []:
                 sym = str(row.get("tradingSymbol", "")).upper()
                 if sym:
                     broker[sym] = broker.get(sym, 0) + int(row.get("netQty") or 0)
+                    avg.setdefault(sym, float(row.get("buyAvg") or row.get("costPrice") or 0.0))
             tracked: Dict[str, int] = {}
             for rec in self._orders.values():
                 if rec.status not in ("open", "closing"):
@@ -1354,11 +1358,123 @@ class OrderManager:
                 if diff:
                     out.append({"symbol": sym, "broker_qty": broker.get(sym, 0),
                                 "tracked_qty": tracked.get(sym, 0), "diff": diff,
-                                "value": round(abs(diff) * price.get(sym, 0.0), 2)})
+                                "value": round(abs(diff) * price.get(sym, 0.0), 2),
+                                "avg_price": round(avg.get(sym, 0.0) or price.get(sym, 0.0), 2)})
             return out
         except Exception as exc:
             log.warning("[HoldingsAudit] could not read the broker books: %s", exc)
             return None
+
+    # ── automatic adoption of untracked holdings ─────────────────────────────
+    # Rule: shares the broker holds that no tracked order accounts for are adopted as an
+    # ORPHAN_ADOPTED carry whose age is unknown and therefore treated as already past its budget.
+    # The ordinary carry-expiry machinery then sells them (with the phantom-exit guard and exit-fill
+    # verification), exactly as for any other expired carry. No operator decision is involved.
+    ORPHAN_CONFIRM_MINUTES = 60        # the same gap must persist this long (settlement/netting races)
+    ORPHAN_AUDIT_EVERY_MINUTES = 15
+    ORPHAN_UNKNOWN_AGE_DAYS = 10       # unknown provenance counts as older than any carry budget
+    ORPHAN_STOP_PCT = 0.03
+    ORPHAN_TARGET_PCT = 0.06
+    ORPHAN_STRATEGY = "ORPHAN_ADOPTED"
+    _ORPHAN_STATE_PATH = os.path.join(_DATA_DIR, "learning_system", "orphan_holdings_state.json")
+
+    def _load_orphan_state(self) -> Dict[str, Any]:
+        try:
+            with open(self._ORPHAN_STATE_PATH, encoding="utf-8") as fh:
+                data = json.load(fh)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _save_orphan_state(self, state: Dict[str, Any]) -> None:
+        try:
+            os.makedirs(os.path.dirname(self._ORPHAN_STATE_PATH), exist_ok=True)
+            tmp = self._ORPHAN_STATE_PATH + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(state, fh)
+            os.replace(tmp, self._ORPHAN_STATE_PATH)
+        except OSError as exc:
+            log.debug("[OrphanAdoption] could not persist state: %s", exc)
+
+    def adopt_untracked_holdings(self, now: Optional[datetime] = None) -> List[str]:
+        """Adopt confirmed untracked long holdings; returns the symbols adopted. Never raises.
+
+        Only long shortfalls are adopted. A tracked-but-not-held record, or a broker short nothing
+        tracks, is left to the health check: acting on those without a rule that is safe in every
+        case would be a guess. A symbol must show the same gap on audits at least
+        ORPHAN_CONFIRM_MINUTES apart, and none of its orders may still be unfilled."""
+        try:
+            import config as _c
+            if not getattr(_c, "ENABLE_ORPHAN_ADOPTION", True) or self._paper_mode or not self._broker:
+                return []
+            now = now or datetime.now()
+            last = getattr(self, "_orphan_audit_at", None)
+            if last and (now - last) < timedelta(minutes=self.ORPHAN_AUDIT_EVERY_MINUTES):
+                return []
+            self._orphan_audit_at = now
+            rows = self.audit_untracked_holdings()
+            if rows is None:
+                return []
+            excluded = {str(s).upper() for s in getattr(_c, "ORPHAN_ADOPTION_EXCLUDE", ())}
+            unsettled = {r.symbol.upper() for r in self._orders.values()
+                         if r.status in ("open", "closing")
+                         and str(r.fill_status).upper() in ("", "PENDING", "UNRESOLVED", "API_ERROR")}
+            old, new_state, adopted = self._load_orphan_state(), {}, []
+            for r in rows:
+                sym = r["symbol"]
+                if r["diff"] <= 0 or sym in excluded or sym in unsettled:
+                    continue
+                prev = old.get(sym)
+                first = prev["first_seen"] if prev and prev.get("diff") == r["diff"] else now.isoformat()
+                new_state[sym] = {"first_seen": first, "diff": r["diff"]}
+                if now - datetime.fromisoformat(first) >= timedelta(minutes=self.ORPHAN_CONFIRM_MINUTES):
+                    if self._adopt_orphan(r, now):
+                        adopted.append(sym)
+                        new_state.pop(sym, None)
+            self._save_orphan_state(new_state)
+            return adopted
+        except Exception as exc:
+            log.warning("[OrphanAdoption] failed (non-critical): %s", exc)
+            return []
+
+    def _adopt_orphan(self, row: Dict[str, Any], now: datetime) -> bool:
+        sym, qty = row["symbol"], int(row["diff"])
+        entry = float(row.get("avg_price") or 0.0)
+        if qty <= 0 or entry <= 0:
+            return False
+        placed_at = now - timedelta(days=self.ORPHAN_UNKNOWN_AGE_DAYS)
+        order_id = f"ADOPT-{sym}-{now.strftime('%Y%m%d%H%M')}"
+        if order_id in self._orders:
+            return False
+        stop = round(entry * (1.0 - self.ORPHAN_STOP_PCT), 2)
+        rec = OrderRecord(
+            order_id=order_id, broker_order_id="", symbol=sym, direction="BUY", quantity=qty,
+            entry_price=entry, stop_loss=stop, target=round(entry * (1.0 + self.ORPHAN_TARGET_PCT), 2),
+            strategy=self.ORPHAN_STRATEGY, status="open", fill_status="FILLED",
+            actual_fill_price=entry, filled_quantity=qty, placed_at=placed_at,
+            initial_stop_loss=stop, product_type="CNC", order_type="MARKET",
+            reconciliation_source="BROKER_HOLDINGS_ADOPTED",
+        )
+        rec.governance_state = "ACTIVE_CARRY"
+        self._orders[order_id] = rec
+        if sym not in self._portfolio.positions:
+            self._portfolio.positions[sym] = Position(
+                symbol=sym, quantity=qty, avg_entry_price=entry, ltp=entry, stop_loss=stop,
+                target_price=rec.target, strategy_name=rec.strategy, has_live_ltp=False,
+                restore_time=now)
+        self._append_live_journal("OPEN", rec, extra={"adopted": True,
+                                                       "original_placed_at": placed_at.isoformat()})
+        log.warning("[OrphanAdoption] %s x%d (avg %.2f) held at the broker but untracked — adopted as %s; "
+                    "carry expiry will exit it.", sym, qty, entry, order_id)
+        try:
+            from notifications.notifier_manager import get_notifier
+            get_notifier().send_alert(
+                f"🧭 <b>[OrphanAdoption]</b> {sym} x{qty} (avg ₹{entry:.2f}) was held at the broker but "
+                f"not tracked. It is now under carry governance and will be exited by carry expiry."
+            )
+        except Exception:
+            pass
+        return True
 
     def _exit_order_rejected(self, exit_order_id: Optional[str]) -> Optional[str]:
         """Detail string when the broker definitively reports an exit order REJECTED/CANCELLED, else None.
@@ -5370,7 +5486,10 @@ class OrderManager:
         closed_rows: dict = {}  # D-003: oid → CLOSE row for cooldown restore
         expanded_targets: dict = {}  # self-learning #29: oid → last adaptive_target seen
         today  = datetime.now()
-        cutoff = today - timedelta(days=7)
+        # Must cover the longest carry budget (7 trading days is up to 9 calendar days, more across
+        # holidays). A shorter window dropped still-held positions from tracking: SBIN and
+        # TATACONSUM (opened 12 Oct) sat at the broker for weeks with no stop or expiry.
+        cutoff = today - timedelta(days=_LIVE_RESTORE_WINDOW_DAYS)
 
         if not os.path.exists(LIVE_ORDER_LOG):
             log.info("[LiveJournal] No live order journal found — starting with empty state.")
@@ -5497,7 +5616,7 @@ class OrderManager:
                 # (previous behaviour) if the journal row is unparseable.
                 _placed_at = None
                 try:
-                    _ts_raw = row.get("timestamp", "")
+                    _ts_raw = row.get("original_placed_at") or row.get("timestamp", "")
                     _placed_at = datetime.fromisoformat(
                         _ts_raw.replace("Z", "+00:00")
                     )

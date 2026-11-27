@@ -73,6 +73,11 @@ ENABLE_LATE_POSITION_CAP = os.getenv("ENABLE_LATE_POSITION_CAP", "true").lower()
 # govern themselves from evidence (selection_engine/scorecard.py).
 ENABLE_SELECTION_ENGINE_BRIDGE = os.getenv("ENABLE_SELECTION_ENGINE_BRIDGE", "true").lower() == "true"
 ENABLE_SELECTION_ENGINE_GATE   = os.getenv("ENABLE_SELECTION_ENGINE_GATE", "true").lower() == "true"
+# Broker holdings no tracked order accounts for are adopted under carry governance and exited by
+# carry expiry (execution_engine/order_manager.py::adopt_untracked_holdings). List any symbol that
+# is deliberately held outside this system (a manual long-term holding) to exempt it.
+ENABLE_ORPHAN_ADOPTION = os.getenv("ENABLE_ORPHAN_ADOPTION", "true").lower() == "true"
+ORPHAN_ADOPTION_EXCLUDE = tuple(s.strip().upper() for s in os.getenv("ORPHAN_ADOPTION_EXCLUDE", "").split(",") if s.strip())
 
 # ─────────────────────────────────────────────
 # ATR-BASED EXECUTION  (replaces all hardcoded % stops)

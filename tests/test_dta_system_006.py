@@ -512,7 +512,7 @@ class TestD002CooldownRestore:
     # T022: Entries older than cutoff (7 days) are not restored
     def test_T022_old_entries_skipped(self, tmp_path):
         import execution_engine.order_manager as om_mod
-        old_ts = (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()
+        old_ts = (datetime.now(timezone.utc) - timedelta(days=20)).isoformat()
         journal_path = str(tmp_path / "old_journal.jsonl")
         with open(journal_path, "w") as fh:
             fh.write(json.dumps({
@@ -534,7 +534,7 @@ class TestD002CooldownRestore:
             om._journal_lock = threading.Lock()
             om._restore_from_live_journal()
         rct = self._get_rct()
-        assert "WIPRO" not in rct, "8-day-old entries must not be restored"
+        assert "WIPRO" not in rct, "entries beyond the restore window must not be restored"
 
     # T023: Direction is preserved in cooldown entry
     def test_T023_direction_preserved(self, tmp_path):

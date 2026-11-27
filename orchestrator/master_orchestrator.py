@@ -4883,6 +4883,12 @@ class MasterOrchestrator:
             # phantom P&L on MARICO (exit=1001.96 vs real~810) on 2026-06-11.
             _validated_pf  = self.trade_monitor.get_resolved_prices() if _check_all_ok else {}
             try:
+                # Shares the broker holds that nothing tracks are adopted first (rule-based, after a
+                # confirmation delay) so the same cycle's carry-expiry governs them.
+                self.order_manager.adopt_untracked_holdings()
+            except Exception as _oa_exc:
+                log.warning("[Monitor] OrphanAdoption failed: %s", _oa_exc)
+            try:
                 _n_expired = self.order_manager.check_and_expire_carries(_validated_pf or _live_pf)
                 if _n_expired:
                     log.info("[Monitor] CarryExpiry: closed %d position(s) at live LTP.", _n_expired)
@@ -6324,6 +6330,9 @@ class MasterOrchestrator:
             trades = filter_unprocessed(trades)
         except Exception as _dedup_exc:
             log.warning("[EOD-Learn] Trade dedup filter failed (non-critical, proceeding unfiltered): %s", _dedup_exc)
+        # Adopted untracked holdings were not chosen by any strategy; their exits are housekeeping,
+        # not evidence about a strategy, regime or sizing rule.
+        trades = [t for t in trades if getattr(t, "strategy", "") != "ORPHAN_ADOPTED"]
 
         if not trades:
             log.info("[EOD-Learn] No closed trades today — learning skipped.")

@@ -982,15 +982,15 @@ class TestLivePositionRestore:
 
         assert om._orders["LIVE_200"].fill_status == "JOURNAL_RESTORED"
 
-    def test_T045_old_events_beyond_7_days_ignored(self, tmp_path):
-        """Events older than 7 days are not restored."""
+    def test_T045_old_events_beyond_restore_window_ignored(self, tmp_path):
+        """Events older than the restore window (14 days, covers the longest carry budget) are not restored."""
         import execution_engine.order_manager as _om
         jf = tmp_path / "live_orders.jsonl"
         orig = _om.LIVE_ORDER_LOG; orig_dir = _om._LIVE_DIR
         try:
             _om.LIVE_ORDER_LOG = str(jf)
             _om._LIVE_DIR = str(tmp_path)
-            old_ts = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
+            old_ts = (datetime.now(timezone.utc) - timedelta(days=20)).isoformat()
             self._write_journal(jf, [{
                 "event": "OPEN", "timestamp": old_ts,
                 "order_id": "OLD_001", "symbol": "WIPRO", "direction": "BUY",

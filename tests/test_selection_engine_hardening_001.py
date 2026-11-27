@@ -170,7 +170,8 @@ class TestHoldingsAudit:
         om._orders["W1"] = _rec("W1", "WIPRO", "BUY", 19)
         om._orders["W2"] = _rec("W2", "WIPRO", "BUY", 20)
         out = om.audit_untracked_holdings()
-        assert out == [{"symbol": "SBIN", "broker_qty": 5, "tracked_qty": 0, "diff": 5, "value": 5500.0}]
+        assert out == [{"symbol": "SBIN", "broker_qty": 5, "tracked_qty": 0, "diff": 5, "value": 5500.0,
+                        "avg_price": 1100.0}]
 
     def test_sold_but_still_settling_shares_net_against_the_position_book(self):
         holdings = [{"tradingSymbol": "BAJAJFINSV", "totalQty": 4, "lastTradedPrice": 1850.0}]
@@ -203,6 +204,100 @@ class TestHoldingsAudit:
         r = check_untracked_holdings(lambda: [{"symbol": "SBIN", "broker_qty": 5, "tracked_qty": 0,
                                                 "diff": 5, "value": 5500.0}])
         assert r["status"] == "WARN" and "SBIN" in r["detail"] and r["metrics"]["value"] == 5500.0
+
+
+# ── exit price lookup for the 14:00 engine exit ──────────────────────────────
+
+class TestOrphanAdoption:
+    T0 = datetime(2026, 11, 30, 10, 0)
+
+    def _live(self, tmp_path, holdings, positions=()):
+        b = MagicMock()
+        b.get_positions.return_value = {"status": "success", "data": list(positions)}
+        b.get_portfolio.return_value = {"status": "success", "data": list(holdings)}
+        om = _om(b)
+        om._ORPHAN_STATE_PATH = str(tmp_path / "orphans.json")
+        return om
+
+    SBIN = {"tradingSymbol": "SBIN", "totalQty": 5, "lastTradedPrice": 1125.0, "avgCostPrice": 1106.0}
+
+    def test_adopts_only_after_the_same_gap_persists(self, tmp_path):
+        om = self._live(tmp_path, [self.SBIN])
+        assert om.adopt_untracked_holdings(self.T0) == []                       # first sighting
+        assert om.adopt_untracked_holdings(self.T0 + timedelta(minutes=20)) == []   # not confirmed yet
+        assert om.adopt_untracked_holdings(self.T0 + timedelta(minutes=61)) == ["SBIN"]
+        rec = next(iter(om._orders.values()))
+        assert (rec.symbol, rec.quantity, rec.strategy, rec.product_type) == ("SBIN", 5, "ORPHAN_ADOPTED", "CNC")
+        assert rec.entry_price == 1106.0 and rec.stop_loss == pytest.approx(1106.0 * 0.97, abs=0.01)
+        assert rec.fill_status == "FILLED" and rec.order_type == "MARKET" and rec.status == "open"
+        _, kwargs = om._append_live_journal.call_args
+        assert kwargs["extra"]["adopted"] is True and "original_placed_at" in kwargs["extra"]
+
+    def test_adopted_carry_is_already_past_its_budget_so_expiry_exits_it(self, tmp_path):
+        om = self._live(tmp_path, [self.SBIN])
+        om.adopt_untracked_holdings(self.T0)
+        om.adopt_untracked_holdings(self.T0 + timedelta(minutes=61))
+        rec = next(iter(om._orders.values()))
+        age = omod._trading_days_elapsed(rec.placed_at, self.T0 + timedelta(minutes=61))
+        assert age >= omod._carry_days_for(rec.strategy)
+
+    def test_a_changed_gap_restarts_the_confirmation(self, tmp_path):
+        om = self._live(tmp_path, [dict(self.SBIN)])
+        om.adopt_untracked_holdings(self.T0)
+        om._broker.get_portfolio.return_value = {"status": "success", "data": [dict(self.SBIN, totalQty=6)]}
+        assert om.adopt_untracked_holdings(self.T0 + timedelta(minutes=61)) == []   # qty changed: new first sighting
+        assert om.adopt_untracked_holdings(self.T0 + timedelta(minutes=125)) == ["SBIN"]
+
+    def test_audits_are_throttled(self, tmp_path):
+        om = self._live(tmp_path, [self.SBIN])
+        om.adopt_untracked_holdings(self.T0)
+        om._broker.get_portfolio.reset_mock()
+        om.adopt_untracked_holdings(self.T0 + timedelta(minutes=5))
+        om._broker.get_portfolio.assert_not_called()
+
+    def test_shorts_missing_positions_excluded_and_unsettled_symbols_are_never_adopted(self, tmp_path):
+        om = self._live(tmp_path, [self.SBIN, {"tradingSymbol": "ITC", "totalQty": 4, "lastTradedPrice": 300,
+                                                "avgCostPrice": 290}],
+                        positions=[{"tradingSymbol": "XYZ", "netQty": -3}])
+        om._orders["P"] = _rec("P", "ITC", "BUY", 4, fill_status="PENDING")     # entry still unfilled
+        om._orders["G"] = _rec("G", "GAIL", "BUY", 26)                           # tracked but not held
+        with patch("config.ORPHAN_ADOPTION_EXCLUDE", ("SBIN",)):
+            om.adopt_untracked_holdings(self.T0)
+            assert om.adopt_untracked_holdings(self.T0 + timedelta(minutes=61)) == []
+        assert not [o for o in om._orders if o.startswith("ADOPT-")]
+
+    def test_switch_paper_mode_and_failures_do_nothing(self, tmp_path):
+        om = self._live(tmp_path, [self.SBIN])
+        with patch("config.ENABLE_ORPHAN_ADOPTION", False):
+            assert om.adopt_untracked_holdings(self.T0 + timedelta(hours=2)) == []
+        assert _om(om._broker, paper=True).adopt_untracked_holdings(self.T0) == []
+        om2 = self._live(tmp_path, [self.SBIN])
+        om2._broker.get_positions.side_effect = RuntimeError("down")
+        assert om2.adopt_untracked_holdings(self.T0) == []
+
+    def test_restore_keeps_the_adopted_age_and_a_14_day_window(self, tmp_path):
+        import json as _json
+        now = datetime.now()
+        rows = [
+            {"event": "OPEN", "timestamp": now.isoformat(), "order_id": "ADOPT-SBIN-1", "symbol": "SBIN",
+             "direction": "BUY", "quantity": 5, "entry_price": 1106.0, "stop_loss": 1070.0, "target_price": 1170.0,
+             "strategy": "ORPHAN_ADOPTED", "fill_status": "FILLED", "actual_fill_price": 1106.0,
+             "product_type": "CNC", "original_placed_at": (now - timedelta(days=10)).isoformat()},
+            {"event": "OPEN", "timestamp": (now - timedelta(days=9)).isoformat(), "order_id": "OLD9", "symbol": "ITC",
+             "direction": "BUY", "quantity": 1, "entry_price": 300.0, "stop_loss": 290.0, "target_price": 320.0,
+             "strategy": "KDA_AUTHORITY", "fill_status": "FILLED", "actual_fill_price": 300.0, "product_type": "CNC"},
+            {"event": "OPEN", "timestamp": (now - timedelta(days=20)).isoformat(), "order_id": "OLD20", "symbol": "GAIL",
+             "direction": "BUY", "quantity": 1, "entry_price": 170.0, "stop_loss": 160.0, "target_price": 180.0,
+             "strategy": "KDA_AUTHORITY", "fill_status": "FILLED", "actual_fill_price": 170.0, "product_type": "CNC"},
+        ]
+        path = tmp_path / "live_orders.jsonl"
+        path.write_text("\n".join(_json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+        om = _om(MagicMock())
+        om._restore_stats = {"restored_today": 0}
+        with patch.object(omod, "LIVE_ORDER_LOG", str(path)), patch.object(omod, "PAPER_TRADE_LOG", str(tmp_path / "x.csv")):
+            om._restore_from_live_journal()
+        assert set(om._orders) == {"ADOPT-SBIN-1", "OLD9"}                      # 9-day carry kept, 20-day dropped
+        assert (now - om._orders["ADOPT-SBIN-1"].placed_at).days >= 9           # adopted age survives a restart
 
 
 # ── exit price lookup for the 14:00 engine exit ──────────────────────────────
