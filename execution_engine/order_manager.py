@@ -1165,7 +1165,8 @@ class OrderManager:
             )
 
         # ── Place stop-loss order ──────────────────────────────────────
-        _entry_pt = self._entry_product_type(signal.direction.value)
+        _entry_pt = self._entry_product_type(signal.direction.value,
+                                             intraday=bool(getattr(signal, "intraday_only", False)))
         sl_id = self._place_stop_loss(signal, qty, order_id, product_type=_entry_pt)
 
         # ── Record & update portfolio ──────────────────────────────────
@@ -2261,7 +2262,8 @@ class OrderManager:
             )
 
             direction = "BUY" if slot.signal.direction == SignalDirection.BUY else "SELL"
-            _entry_pt = self._entry_product_type(direction)
+            _entry_pt = self._entry_product_type(
+                direction, intraday=bool(getattr(slot.signal, "intraday_only", False)))
             order_id  = self._broker_place(
                 slot.signal.symbol, direction, slot.qty,
                 _confirmed_zone, order_type="LIMIT", product_type=_entry_pt,
@@ -3112,7 +3114,8 @@ class OrderManager:
         direction = "BUY" if sig.direction == SignalDirection.BUY else "SELL"
         return self._broker_place(
             sig.symbol, direction, qty, sig.entry_price,
-            product_type=self._entry_product_type(direction),
+            product_type=self._entry_product_type(
+                direction, intraday=bool(getattr(sig, "intraday_only", False))),
         )
 
     def _place_entry_with_retry(self, sig: TradeSignal, qty: int,
@@ -3136,7 +3139,8 @@ class OrderManager:
         """
         direction  = "BUY" if sig.direction == SignalDirection.BUY else "SELL"
         _lmt_price = zone_price if zone_price is not None else sig.entry_price
-        _product_type = self._entry_product_type(direction)
+        _product_type = self._entry_product_type(
+            direction, intraday=bool(getattr(sig, "intraday_only", False)))
         for attempt in range(1, MAX_ORDER_RETRIES + 1):
             try:
                 order_id = self._broker_place(
@@ -3263,7 +3267,7 @@ class OrderManager:
             product_type     = product_type,
         )
 
-    def _entry_product_type(self, direction: str) -> str:
+    def _entry_product_type(self, direction: str, intraday: bool = False) -> str:
         """
         DTA-CARRY-CNC-001: decide the broker product_type for a fresh ENTRY.
 
@@ -3282,7 +3286,12 @@ class OrderManager:
         SELL/SHORT → INTRADAY (unchanged). Cash-segment equity short selling
         has no delivery/overnight mechanism — SEBI mandates same-day
         square-off for any uncovered short in the cash market.
+
+        DTA-SELECTION-ENGINE-001: `intraday=True` (set from TradeSignal.intraday_only)
+        forces INTRADAY for a BUY too, for strategies whose evidence is an intraday window.
         """
+        if intraday:
+            return "INTRADAY"
         return "CNC" if direction == "BUY" else "INTRADAY"
 
     def _reconcile_fill(self, rec: "OrderRecord") -> None:

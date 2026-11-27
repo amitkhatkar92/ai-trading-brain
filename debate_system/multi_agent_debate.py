@@ -150,7 +150,9 @@ class MultiAgentDebate:
                 suggested_position_modifier=0.6,
             )
 
-        if snapshot.regime == RegimeLabel.BEAR_MARKET:
+        if snapshot.regime == RegimeLabel.BEAR_MARKET and sig.direction == SignalDirection.BUY:
+            # DTA-SELECTION-ENGINE-001: the reasoning is "avoid longs"; it used to hard-reject every
+            # signal in a bear market, which would have blocked every short before it reached sizing.
             return DebateVote(
                 agent_name="MacroAnalystAI",
                 vote="reject",
@@ -274,12 +276,16 @@ class MultiAgentDebate:
             )
 
         # Confirm strategy is appropriate for regime
+        # DTA-SELECTION-ENGINE-001: the engine is regime-agnostic by evidence (its short picks earned in
+        # both up and down prior-day markets), so it is listed for every regime instead of being
+        # scored "sub-optimal" (modifier 0.7) everywhere.
         regime_strategy_matrix = {
             RegimeLabel.BULL_TREND:   ["Breakout_Volume", "Momentum_Retest",
-                                       "Bull_Call_Spread"],
-            RegimeLabel.RANGE_MARKET: ["Mean_Reversion", "Iron_Condor_Range", "Momentum_Retest"],
-            RegimeLabel.BEAR_MARKET:  ["Hedging_Model", "Short_Straddle_IV_Spike"],
-            RegimeLabel.VOLATILE:     ["Hedging_Model", "Iron_Condor_Range"],
+                                       "Bull_Call_Spread", "Selection_Engine"],
+            RegimeLabel.RANGE_MARKET: ["Mean_Reversion", "Iron_Condor_Range", "Momentum_Retest",
+                                       "Selection_Engine"],
+            RegimeLabel.BEAR_MARKET:  ["Hedging_Model", "Short_Straddle_IV_Spike", "Selection_Engine"],
+            RegimeLabel.VOLATILE:     ["Hedging_Model", "Iron_Condor_Range", "Selection_Engine"],
         }
 
         allowed = regime_strategy_matrix.get(snapshot.regime, [])

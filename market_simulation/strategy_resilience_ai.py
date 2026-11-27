@@ -340,7 +340,11 @@ class StrategyResilienceAI:
             "bear_market":  0.33,   # defensive strategies tolerate lower stability
             "volatile":     0.43,   # keep tight in volatile — edge quality matters most
         }.get(score.regime, THRESHOLD_STABILITY)
-        if score.stability_score < _stability_thresh:
+        # DTA-SELECTION-ENGINE-001: stability is a fixed-shock profit factor of a stop/target bracket.
+        # Engine positions exit on the clock and their evidence is the walk-forward scorecard, so the
+        # bracket profit factor is not a measure of them; survival, worst-loss and MC checks still apply.
+        if (score.stability_score < _stability_thresh
+                and not getattr(score.signal, "selection_engine", False)):
             score.approved = False
             score.rejection_reason = (
                 f"Stability {score.stability_score:.2f} < "

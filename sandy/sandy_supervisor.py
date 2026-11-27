@@ -124,6 +124,7 @@ class SandySupervisor:
             self._poll_cle_fingerprint_refinement,
             self._poll_validation_engine,
             self._poll_universe_selection_learning,
+            self._poll_selection_engine,
         ]
         self._last_snapshot = self._load_last_snapshot()
         reports: Dict[str, AgentHealthReport] = {}
@@ -536,6 +537,28 @@ class SandySupervisor:
                     "Research challenger only; evidence activity is not proven improvement.",
             raw=status,
         )
+
+    def _poll_selection_engine(self) -> AgentHealthReport:
+        """DTA-SELECTION-ENGINE-001: models, today's ranks, side allocation, pool recall vs random."""
+        from selection_engine.engine import status
+        st = status()
+        alloc = st.get("allocation") or {}
+        states = {s: v.get("state") for s, v in alloc.items()}
+        recall = st.get("recall")
+        ranks = st.get("ranks")
+        if not ranks:
+            return AgentHealthReport(
+                name="Selection Engine (20/20 pool, 5/5, allocation)", category=BASELINE_LOOP,
+                stage="NO RANKS YET", evidence_count=st.get("scorecard_days", 0),
+                summary="No ranks built yet (runs at 08:20 IST on trading days).", raw=st)
+        text = f"ranks for {ranks['trade_date']} over {ranks['universe_n']} tradeable names; allocation={states}"
+        if recall:
+            text += (f"; pool recall last {recall['days']}d: UP {recall['up']}/20 DOWN {recall['down']}/20 "
+                     f"(random {recall['random']})")
+        return AgentHealthReport(
+            name="Selection Engine (20/20 pool, 5/5, allocation)", category=BASELINE_LOOP,
+            stage="ACTIVE" if any(v in ("ACTIVE", "PROBATION") for v in states.values()) else "PAUSED (no side has positive evidence)",
+            evidence_count=st.get("scorecard_days", 0), summary=text, raw=st)
 
     def _poll_validation_engine(self) -> AgentHealthReport:
         """

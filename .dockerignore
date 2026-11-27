@@ -73,3 +73,5 @@ system_validation.py
 calibrate.py
 run_live.py
 data/option_research/
+
+data/selection_engine/

@@ -128,6 +128,7 @@ _STRATEGY_SHARE: Dict[str, float] = {
     "ETF_NAV_Arb":              0.12,
     "Equity_Breakout":          0.28,  # volatile-regime breakout; same profile as Breakout_Volume
     "Equity_Retest":            0.18,  # volatile-regime retest; same profile as Momentum_Retest
+    "Selection_Engine":         0.20,  # DTA-SELECTION-ENGINE-001: one of five lane slots (see selection_engine/settings.py)
 }
 _DEFAULT_SHARE = 0.10   # fallback for genuinely unknown / unmapped strategies
 
@@ -801,6 +802,12 @@ class CapitalRiskEngine:
             _conf   = max(0.0, min(10.0, float(getattr(sig, "confidence", 5.0) or 5.0)))
             _k_mult = 0.5 + (_conf / 10.0) * 2.5
         risk_amount = budget * MAX_RISK_PER_TRADE_PCT * _k_mult
+        if getattr(sig, "selection_engine", False):
+            # DTA-SELECTION-ENGINE-001: the engine exits on the clock and its stop is a disaster stop, so
+            # risk is a fixed share of total capital rather than the strategy slice times a confidence
+            # multiplier (which sized every engine name to 0 shares: 5-10% stops against a Rs 6-13 risk).
+            from selection_engine import settings as _se
+            risk_amount = TOTAL_CAPITAL * _se.ENGINE_RISK_PCT
         log.debug(
             "[KnowledgeSizing] %s kda_authoritative=%s k_mult=%.2f risk_amt=%.2f sl_dist=%.2f",
             sig.symbol, _kda_authoritative, _k_mult, risk_amount, sl_distance,

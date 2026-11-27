@@ -286,6 +286,13 @@ class BacktestingAI:
         _cycle_cache: Dict[str, tuple] = {}
 
         for signal in signals:
+            # DTA-SELECTION-ENGINE-001: the selection engine's signals are validated by its
+            # own walk-forward evidence and allocation state machine (selection_engine/),
+            # not by this module's synthetic strategy backtest; without this exemption the
+            # unknown strategy name was rejected as BACKTEST_GATE_FAIL (10 of 85 V3 signals).
+            if getattr(signal, "selection_engine", False):
+                approved_signals.append(signal)
+                continue
             # ── Cycle-cache hit ───────────────────────────────────────────────
             if signal.strategy_name in _cycle_cache:
                 cached_score, cached_boost, cached_approved = _cycle_cache[signal.strategy_name]

@@ -152,6 +152,16 @@ class TradeSignal:
     # price. None = never re-anchored. Observational.
     original_entry_price: Optional[float] = None
 
+    # DTA-SELECTION-ENGINE-001: provenance and routing for signals that come from
+    # (or were ranked by) the selection engine. `selection_engine` marks the engine's
+    # own signals, which run in an isolated capacity lane; `intraday_only` makes the
+    # order an intraday (MIS) order even for a BUY. The ranks are observational on
+    # scanner signals (the scanner gate may veto on them, see selection_engine/live.py).
+    selection_engine:    bool           = False
+    intraday_only:       bool           = False
+    selection_dir_rank:  Optional[float] = None   # [0, 1], high = predicted strong
+    selection_mag_rank:  Optional[float] = None   # [0, 1], high = predicted large move
+
 
     @property
     def risk_reward_ratio(self) -> float:

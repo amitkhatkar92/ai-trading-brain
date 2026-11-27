@@ -81,7 +81,12 @@ def _load_fingerprint_evidence_cache() -> Dict[str, Dict[str, Any]]:
     try:
         from scripts.knowledge_system.live_selection_eligibility_001 import load_eligibility
         entries = load_eligibility()
-        _FP_EVIDENCE_CACHE = {f"{e['symbol']}_{e['direction']}": e for e in entries}
+        # DTA-SELECTION-ENGINE-001: the eligibility file stores symbols as "X.NS" while the
+        # scanner looks them up bare, so no key ever matched and this bridge never fired.
+        _FP_EVIDENCE_CACHE = {
+            f"{str(e['symbol']).replace('.NS', '').replace('.BO', '').strip()}_{e['direction']}": e
+            for e in entries
+        }
     except Exception:
         _FP_EVIDENCE_CACHE = {}
     _FP_EVIDENCE_CACHE_TS = now
@@ -96,7 +101,7 @@ def _match_fingerprint_evidence(symbol: str, direction) -> Optional[Dict[str, An
     if fp_direction is None:
         return None
     cache = _load_fingerprint_evidence_cache()
-    return cache.get(f"{symbol}_{fp_direction}")
+    return cache.get(f"{str(symbol).replace('.NS', '').replace('.BO', '').strip()}_{fp_direction}")
 
 
 def _apply_fingerprint_evidence(sig: Any, symbol: str) -> None:
@@ -1757,6 +1762,16 @@ class EquityScannerAI:
                     )
             except Exception:
                 pass
+            # DTA-SELECTION-ENGINE-001: rank-based gate on the scanner's own signal. A BUY on a
+            # name the prior-close ranks call weak (or extreme in size), or a SHORT on a name
+            # called strong, is vetoed here; every decision is logged and later scored, and the
+            # gate stops enforcing itself if the vetoed names turn out to do better.
+            if sig:
+                try:
+                    from selection_engine.live import apply_scanner_gate
+                    sig, reason = apply_scanner_gate(sig, stock["symbol"], reason)
+                except Exception:
+                    pass
             # Patch 2/3: record per-symbol result for enrichment persistence
             if stock.get("_prepared"):
                 _per_sym_result[stock["symbol"]] = {"sig": sig, "reason": reason}
@@ -2250,6 +2265,12 @@ class EquityScannerAI:
                         continue
                     # Section 4 — increment evaluated counter
                     _EXPLORE_STATS["evaluated"] += 1
+                    if sig is not None:
+                        try:
+                            from selection_engine.live import apply_scanner_gate
+                            sig, _reason = apply_scanner_gate(sig, stock["symbol"], _reason)
+                        except Exception:
+                            pass
                     if sig is None:
                         continue
                     raw_score = getattr(sig, "confidence", 0.0)

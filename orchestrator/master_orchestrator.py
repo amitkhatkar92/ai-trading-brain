@@ -1566,11 +1566,20 @@ class MasterOrchestrator:
         ]
 
         # ── STEP 3.5: Capital Risk Engine ────────────────────────────
+        # DTA-SELECTION-ENGINE-001: the selection engine's signals are ranked among
+        # themselves (their own capacity lane); mixed into the equity pool they sat at
+        # cap_rank 44-55 of a 15-name cutoff and were pruned before any real gate saw them.
+        _engine_sigs = [s for s in enriched_signals if getattr(s, "selection_engine", False)]
+        _cre_input = [s for s in enriched_signals if not getattr(s, "selection_engine", False)]
         with self.system_monitor.time_layer("CapitalRiskEngine"):
             portfolio = self.order_manager.get_portfolio()
-            cre_signals = self.capital_risk_engine.allocate(
-                enriched_signals, snapshot, portfolio
+            cre_engine_signals = (
+                self.capital_risk_engine.allocate(_engine_sigs, snapshot, portfolio)
+                if _engine_sigs else []
             )
+            cre_signals = self.capital_risk_engine.allocate(
+                _cre_input, snapshot, portfolio
+            ) + cre_engine_signals
         # DTA-CRE-DIAG-001: surface CRE's own already-computed dominant
         # rejection reason instead of leaving the diagnostic as "unknown".
         from risk_control.capital_risk_engine import (
@@ -2125,10 +2134,25 @@ class MasterOrchestrator:
             if _approved_decisions:
                 from config import MAX_POSITIONS as _exec_max_positions
                 from config import ENABLE_LATE_POSITION_CAP as _enable_late_cap
-                _open_now = len(self.order_manager.get_open_orders())
+                # DTA-SELECTION-ENGINE-001: the engine's intraday positions have their own
+                # lane (LANE_MAX_POSITIONS) and do not use up, or wait on, the carry slots.
+                from selection_engine import settings as _se_cfg
+                _engine_dec = [t for t in _approved_decisions if getattr(t[0], "selection_engine", False)]
+                _main_dec = [t for t in _approved_decisions if not getattr(t[0], "selection_engine", False)]
+                _open_orders = self.order_manager.get_open_orders()
+                _open_engine = sum(1 for o in _open_orders if getattr(o, "strategy", "") == _se_cfg.STRATEGY_NAME)
+                _open_now = len(_open_orders) - _open_engine
                 _to_execute, _capped = _rank_and_split_by_position_cap(
-                    _approved_decisions, _open_now, _exec_max_positions, _enable_late_cap,
+                    _main_dec, _open_now, _exec_max_positions, _enable_late_cap,
                 )
+                _engine_exec, _engine_capped = _rank_and_split_by_position_cap(
+                    _engine_dec, _open_engine, _se_cfg.LANE_MAX_POSITIONS, True,
+                )
+                _to_execute = list(_to_execute) + list(_engine_exec)
+                for _sig, _decision, _votes in _engine_capped:
+                    cap_rejected_syms.add(_sig.symbol)
+                    log.info("[SelectionLane] %s approved (score=%.2f) but the engine lane is full (%d/%d).",
+                             _sig.symbol, _decision.confidence_score, _open_engine, _se_cfg.LANE_MAX_POSITIONS)
                 for _sig, _decision, _votes in _capped:
                     # DTA-LATE-CAP-SWAP-BRIDGE-001: give the existing, already-
                     # tested OrderManager swap mechanism a chance to free a
@@ -2561,18 +2585,18 @@ class MasterOrchestrator:
         arb_signals     = self.arbitrage_ai.scan(snapshot)
         _t3 = _t.monotonic()
 
-        # V3 Mover Discovery live bridge -- additive signal source, bounded
-        # and quality-gated (opportunity_engine/v3_live_bridge.py). Flows
-        # through the identical downstream risk/debate/KDA pipeline as every
-        # other equity signal. Non-fatal: any failure yields zero signals.
+        # DTA-SELECTION-ENGINE-001: the selection engine's own signals (5/5 picks, sized by
+        # each side's evidence-based allocation state). Replaces the V3 live bridge, whose
+        # 85 signals over 17 days produced 0 orders (illiquid names, no capacity lane).
+        # Flows through the same downstream pipeline; non-fatal: any failure yields none.
         v3_signals: List[TradeSignal] = []
         try:
-            from opportunity_engine.v3_live_bridge import run_v3_live_bridge
-            v3_signals = run_v3_live_bridge(snapshot)
+            from selection_engine.live import run_selection_live_bridge
+            v3_signals = run_selection_live_bridge(snapshot)
             if v3_signals:
-                log.info("[V3LiveBridge] %d signal(s) added to this cycle.", len(v3_signals))
+                log.info("[SelectionBridge] %d signal(s) added to this cycle.", len(v3_signals))
         except Exception as _v3_exc:
-            log.debug("[V3LiveBridge] skipped: %s", _v3_exc)
+            log.debug("[SelectionBridge] skipped: %s", _v3_exc)
         _t4 = _t.monotonic()
 
         log.info("[OE-timing] equity=%.0fms  options=%.0fms  arb=%.0fms  v3=%.0fms",
@@ -5670,6 +5694,56 @@ class MasterOrchestrator:
                      _ph.get("overall"), _ph.get("issues"), _ph.get("repaired_rows"))
         except Exception as _ph_exc:
             log.warning("[PipelineHealth] check failed (non-critical): %s", _ph_exc)
+
+    def _run_selection_engine_daily(self) -> None:
+        """DTA-SELECTION-ENGINE-001: refit if due, build today's ranks / pool / 5-5, score finished
+        days, update side allocation and gate. Idempotent; runs in a background thread because a
+        full run takes about a minute. Scheduled at 08:20 (build) and 16:55 (score)."""
+        from config import is_nse_holiday
+        if datetime.now().weekday() >= 5 or is_nse_holiday():
+            return
+        import threading as _thr
+        if getattr(self, "_selection_engine_running", False):
+            return
+        self._selection_engine_running = True
+
+        def _job():
+            try:
+                from selection_engine.engine import run_daily
+                res = run_daily()
+                log.info("[SelectionEngine] bars_through=%s ranks=%s scored=%s allocation=%s error=%s",
+                         res.get("bars_through"), (res.get("ranks") or {}).get("trade_date"),
+                         res.get("scored"), res.get("allocation"), res.get("error"))
+            except Exception as _se_exc:
+                log.warning("[SelectionEngine] daily run failed (non-critical): %s", _se_exc)
+            finally:
+                self._selection_engine_running = False
+
+        _thr.Thread(target=_job, daemon=True, name="SelectionEngineDaily").start()
+
+    def _do_selection_engine_exit(self) -> None:
+        """DTA-SELECTION-ENGINE-001: time exit for the engine's intraday positions at 14:00 IST.
+        The evidenced window is entry 10:00 to exit 14:00; the 15:05 square-off remains the backstop."""
+        from config import is_nse_holiday
+        if is_nse_holiday():
+            return
+        try:
+            from selection_engine import settings as _se_cfg
+            _engine_pos = [o for o in self.order_manager.get_open_orders()
+                           if getattr(o, "strategy", "") == _se_cfg.STRATEGY_NAME]
+            for rec in _engine_pos:
+                try:
+                    from data_feeds import get_feed_manager as _gfm_se
+                    _q_se = _gfm_se().get_quote(f"{rec.symbol}.NS")
+                    _ltp_se = float(_q_se.ltp) if (_q_se and _q_se.ltp and _q_se.ltp > 0) else rec.entry_price
+                except Exception:
+                    _ltp_se = rec.entry_price
+                if self.order_manager.close_position(rec.order_id, _ltp_se, reason="SELECTION_ENGINE_TIME_EXIT"):
+                    log.info("[SelectionEngine] Time exit %s %s @ %.2f", rec.direction, rec.symbol, _ltp_se)
+                else:
+                    log.error("[SelectionEngine] Time exit FAILED for %s — the 15:05 square-off will retry.", rec.symbol)
+        except Exception as _se_exit_exc:
+            log.warning("[SelectionEngine] time exit failed (non-critical): %s", _se_exit_exc)
 
     def _run_premarket_refiner(self) -> None:
         """
@@ -9381,6 +9455,11 @@ class MasterOrchestrator:
 
         # ── Pre-market refiner (Phase G) — 08:45 IST ──────────────────
         sched_lib.every().day.at(SCHEDULE["premarket_refiner"]).do(self._run_premarket_refiner)
+
+        # ── DTA-SELECTION-ENGINE-001: build (08:20), time exit (14:00), score (16:55) ──
+        sched_lib.every().day.at(SCHEDULE["selection_engine_build"]).do(self._run_selection_engine_daily)
+        sched_lib.every().day.at(SCHEDULE["selection_engine_exit"]).do(self._do_selection_engine_exit)
+        sched_lib.every().day.at(SCHEDULE["selection_engine_score"]).do(self._run_selection_engine_daily)
 
         # ── Fix 1: Intraday candidate TTL refresh — 11:30 and 13:30 IST ──────
         # Re-validates expired prepared candidates against live LTPs.

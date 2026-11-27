@@ -66,6 +66,8 @@ except Exception:
 
 log = get_logger(__name__)
 
+_SELECTION_ENGINE_STRATEGY = "Selection_Engine"   # == selection_engine.settings.STRATEGY_NAME (asserted in tests)
+
 
 class TradeMonitor:
     """
@@ -775,6 +777,11 @@ class TradeMonitor:
         # may simply be closed.  Genuine stop-loss hits still fire through
         # _evaluate() which is called before this method.
         _dg_stale = self._dg_stale_count.get(oid, 0)
+        if getattr(order, "strategy", "") == _SELECTION_ENGINE_STRATEGY:
+            # DTA-SELECTION-ENGINE-001: the engine's evidence is a fixed clock exit (entry 10:00, exit
+            # 14:00, no intraday stop). TIME_STALE / EARLY_LOSS would end the hold on ordinary noise in
+            # high-volatility names; the disaster stop, the target and the 14:00 time exit still apply.
+            return None
         if _dg_stale >= self._DATAGAURD_STALE_CYCLES:
             log.warning(
                 "[DataGuard] Suppressing adaptive exit for %s — price %.2f unchanged "

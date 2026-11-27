@@ -159,7 +159,12 @@ class CorrelationEngine:
             Updated trade dict with "sector" field set
         """
         symbol = trade.get("symbol", "").upper()
-        sector = self.sector_map.get(symbol, "OTHER")
+        # The static map only covers ~90 large caps; a signal that carries its own real sector keeps it
+        # instead of falling into the shared "OTHER" bucket (which caps unrelated names at two).
+        sector = self.sector_map.get(symbol)
+        if sector is None:
+            own = str(trade.get("sector") or "")
+            sector = own if own and own.upper() not in ("OTHER", "UNKNOWN") else "OTHER"
         trade["sector"] = sector
         return trade
     

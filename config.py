@@ -68,6 +68,12 @@ CRE_EVAL_POOL_MULTIPLIER = 3    # widen CRE pass-through to N x MAX_POSITIONS
 CRE_EVAL_POOL_MAX_ABS    = 20   # hard ceiling regardless of MAX_POSITIONS (latency safety)
 ENABLE_LATE_POSITION_CAP = os.getenv("ENABLE_LATE_POSITION_CAP", "true").lower() == "true"
 
+# DTA-SELECTION-ENGINE-001: emergency switches (default on). The bridge builds the
+# engine's own signals; the gate vetoes scanner signals the ranks call weak. Both also
+# govern themselves from evidence (selection_engine/scorecard.py).
+ENABLE_SELECTION_ENGINE_BRIDGE = os.getenv("ENABLE_SELECTION_ENGINE_BRIDGE", "true").lower() == "true"
+ENABLE_SELECTION_ENGINE_GATE   = os.getenv("ENABLE_SELECTION_ENGINE_GATE", "true").lower() == "true"
+
 # ─────────────────────────────────────────────
 # ATR-BASED EXECUTION  (replaces all hardcoded % stops)
 # ─────────────────────────────────────────────
@@ -151,6 +157,10 @@ SCHEDULE = {
     # ── Weekend intelligence ────────────────────────────────────────────────
     "saturday_intelligence":  "08:00",   # Saturday: deep accumulation cycle
     "sunday_intelligence":    "09:00",   # Sunday:   Monday tactical preparation
+    # ── DTA-SELECTION-ENGINE-001 ────────────────────────────────────────────
+    "selection_engine_build": "08:20",   # refit if due, build today's ranks / 20-20 pool / 5-5 (after the 08:03 OHLCV refresh)
+    "selection_engine_exit":  "14:00",   # time exit for the engine's intraday positions (evidenced exit window)
+    "selection_engine_score": "16:55",   # score yesterday's picks vs the real session (after the 16:47 OHLCV refresh)
 }
 
 # Continuous monitoring (Q2 — light scan interval)
