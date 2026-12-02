@@ -7986,6 +7986,8 @@ class MasterOrchestrator:
             from research_governance.governor import run_daily_check as _exp_check
             from notifications.notifier_manager import get_notifier as _exp_ntf
             _exp_check(notify=lambda m: _exp_ntf().send_alert("🧪 <b>[ExperimentGovernor]</b> " + m))
+            from research_governance.scorecard import record_scorecard as _sc_rec
+            _sc_rec()
         except Exception as _exp_exc:
             log.debug("[ExperimentGovernor] error (non-critical): %s", _exp_exc)
 
