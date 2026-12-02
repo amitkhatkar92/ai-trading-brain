@@ -75,6 +75,7 @@ even then only via execute_late_cap_swap()'s existing, shared safety path.
 from __future__ import annotations
 
 import json
+import math
 import os
 import uuid
 from dataclasses import dataclass, field, asdict
@@ -116,6 +117,13 @@ RESOLUTION_HORIZON_DAYS     = 5      # T+5 follow-through window for the rejecte
 MAX_RECORD_AGE_DAYS         = 60     # give up waiting for a weak position's real close
 MIN_SAMPLES_FOR_ROLLBACK_CHECK = 15
 ROLLBACK_HIT_RATE_FLOOR     = 0.45   # post-activation: revert if rolling hit-rate falls below this
+# Early stop (2026-12-02): waiting for 15 real swaps to judge a mechanism that closes real positions
+# is too slow when the first results are already clearly bad. A one-sided binomial test against the
+# floor above stops it sooner: 0 correct of 7 has probability 0.55^7 = 1.5% if the true hit rate
+# were 45%. Real swaps are capital-bearing, so a clear signal at small n is enough to pause; the
+# shadow path keeps recording the same evidence at zero capital risk and re-promotes by itself.
+EARLY_STOP_MIN_SAMPLES      = 5
+EARLY_STOP_ALPHA            = 0.05
 
 STATUS_SHADOW_ACTIVE = "SHADOW_ACTIVE"
 STATUS_ACTIVE         = "ACTIVE"
@@ -189,24 +197,42 @@ def _save_records(records: List[LateCapSwapShadowRecord]) -> None:
         log.warning("[LateCapSwapBridge] records save failed: %s", exc)
 
 
+def _binomial_cdf(k: int, n: int, p: float) -> float:
+    """P(X <= k) for X ~ Binomial(n, p)."""
+    return sum(math.comb(n, i) * (p ** i) * ((1.0 - p) ** (n - i)) for i in range(0, max(0, k) + 1))
+
+
+def _early_stop_triggered(hits: int, n: int) -> bool:
+    return n >= EARLY_STOP_MIN_SAMPLES and _binomial_cdf(hits, n, ROLLBACK_HIT_RATE_FLOOR) < EARLY_STOP_ALPHA
+
+
+def _default_active_state() -> Dict[str, Any]:
+    """ACTIVE since the first real swap. activated_at must be stable: it used to be 'now' on every load
+    when no state file existed, which excluded every resolved record from the rollback check, so the
+    automatic rollback could never fire."""
+    started = None
+    try:
+        created = sorted(r.created_at for r in _load_records() if r.created_at)
+        started = created[0] if created else None
+    except Exception:
+        started = None
+    return {"status": STATUS_ACTIVE, "activated_at": started or datetime.now(timezone.utc).isoformat()}
+
+
 def _load_state() -> Dict[str, Any]:
     _ensure_dir()
     if not os.path.exists(_STATE_PATH):
         # DTA-LATE-CAP-SWAP-GO-LIVE-001: starts ACTIVE, not SHADOW_ACTIVE --
         # see module docstring / Governance block above for why.
-        return {
-            "status": STATUS_ACTIVE,
-            "activated_at": datetime.now(timezone.utc).isoformat(),
-        }
+        state = _default_active_state()
+        _save_state(state)
+        return state
     try:
         with open(_STATE_PATH, encoding="utf-8") as fh:
             return json.load(fh)
     except Exception as exc:
         log.warning("[LateCapSwapBridge] state load failed: %s", exc)
-        return {
-            "status": STATUS_ACTIVE,
-            "activated_at": datetime.now(timezone.utc).isoformat(),
-        }
+        return _default_active_state()
 
 
 def _save_state(state: Dict[str, Any]) -> None:
@@ -283,6 +309,13 @@ def register_late_cap_swap_opportunity(
 
 def _register_impl(order_manager, signal, decision, trade_date) -> bool:
     status = get_status()
+    if status == STATUS_ACTIVE:
+        # Apply the rollback check before any real swap, not only at EOD, so a bad record stops
+        # the next swap immediately.
+        try:
+            status = _advance_impl().get("status", status)
+        except Exception:
+            pass
     if status in (STATUS_REJECTED,):
         return False   # gave up -- do nothing further
 
@@ -635,22 +668,26 @@ def _advance_impl() -> Dict[str, Any]:
         # Auto-rollback monitor: only consider records resolved AFTER activation.
         activated_at = state.get("activated_at", "")
         post_activation = [r for r in resolved if r.resolved_at >= activated_at] if activated_at else resolved
-        if len(post_activation) >= MIN_SAMPLES_FOR_ROLLBACK_CHECK:
-            post_hit = sum(1 for r in post_activation if r.classification == "CORRECT_SWAP") / len(post_activation)
-            if post_hit < ROLLBACK_HIT_RATE_FLOOR:
-                state["status"] = STATUS_ROLLED_BACK
-                state["rolled_back_at"] = datetime.now(timezone.utc).isoformat()
-                _save_state(state)
-                _append_ledger({
-                    "event": "ROLLED_BACK",
-                    "reason": f"post-activation hit_rate={post_hit:.3f} < floor {ROLLBACK_HIT_RATE_FLOOR}",
-                })
-                log.warning(
-                    "[LateCapSwapBridge] ROLLED BACK to SHADOW_ACTIVE: post-activation "
-                    "hit_rate=%.3f < floor %.2f on n=%d.",
-                    post_hit, ROLLBACK_HIT_RATE_FLOOR, len(post_activation),
-                )
-                summary["status"] = STATUS_ROLLED_BACK
+        post_hits = sum(1 for r in post_activation if r.classification == "CORRECT_SWAP")
+        post_hit = post_hits / len(post_activation) if post_activation else 0.0
+        slow_rule = len(post_activation) >= MIN_SAMPLES_FOR_ROLLBACK_CHECK and post_hit < ROLLBACK_HIT_RATE_FLOOR
+        early_rule = _early_stop_triggered(post_hits, len(post_activation))
+        if slow_rule or early_rule:
+            state["status"] = STATUS_ROLLED_BACK
+            state["rolled_back_at"] = datetime.now(timezone.utc).isoformat()
+            _save_state(state)
+            _append_ledger({
+                "event": "ROLLED_BACK",
+                "reason": f"post-activation hit_rate={post_hit:.3f} ({post_hits}/{len(post_activation)}), "
+                          f"{'early-stop binomial test' if early_rule and not slow_rule else 'below floor'} "
+                          f"{ROLLBACK_HIT_RATE_FLOOR}",
+            })
+            log.warning(
+                "[LateCapSwapBridge] ROLLED BACK to shadow recording: post-activation "
+                "hit_rate=%.3f (%d/%d) vs floor %.2f.",
+                post_hit, post_hits, len(post_activation), ROLLBACK_HIT_RATE_FLOOR,
+            )
+            summary["status"] = STATUS_ROLLED_BACK
 
     elif status == STATUS_ROLLED_BACK:
         # DTA-LATE-CAP-SWAP-GO-LIVE-001: ROLLED_BACK is not terminal -- real

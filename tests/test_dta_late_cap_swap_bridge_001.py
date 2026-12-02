@@ -499,6 +499,48 @@ class TestD_Lifecycle:
         assert result["status"] == lcsb.STATUS_REJECTED
         assert lcsb.get_status() == lcsb.STATUS_REJECTED
 
+    def test_d10_early_stop_rolls_back_zero_of_seven(self):
+        # The live situation on 2026-12-02: 0 correct of 7 resolved real swaps, fewer than the 15
+        # the slow rule needs. 0.55^7 = 1.5% < 5%.
+        lcsb._save_state({"status": lcsb.STATUS_ACTIVE, "activated_at": "2026-10-10T00:00:00+00:00"})
+        lcsb._save_records(self._resolved_records(0, 7, resolved_at="2026-11-20T00:00:00+00:00"))
+        assert lcsb.advance_lifecycle()["status"] == lcsb.STATUS_ROLLED_BACK
+        ledger = [json.loads(x) for x in open(lcsb._LEDGER_PATH)]
+        assert "early-stop" in ledger[-1]["reason"] and "0/7" in ledger[-1]["reason"]
+
+    def test_d11_early_stop_is_not_trigger_happy(self):
+        lcsb._save_state({"status": lcsb.STATUS_ACTIVE, "activated_at": "2026-10-10T00:00:00+00:00"})
+        lcsb._save_records(self._resolved_records(2, 3, resolved_at="2026-11-20T00:00:00+00:00"))   # 2/5
+        assert lcsb.advance_lifecycle()["status"] == lcsb.STATUS_ACTIVE
+        lcsb._save_records(self._resolved_records(0, 4, resolved_at="2026-11-20T00:00:00+00:00"))   # n below minimum
+        assert lcsb.advance_lifecycle()["status"] == lcsb.STATUS_ACTIVE
+
+    def test_d12_missing_state_file_keeps_a_stable_activation_time(self):
+        # Root cause of the dead rollback: with no state file, activated_at was "now" on every load,
+        # so every resolved record looked like it predated activation.
+        lcsb._save_records(self._resolved_records(0, 7, resolved_at="2026-11-20T00:00:00+00:00"))
+        recs = lcsb._load_records()
+        recs[0].created_at = "2026-10-21T08:31:21+00:00"
+        lcsb._save_records(recs)
+        first = lcsb._load_state()["activated_at"]
+        assert first == "2026-10-21T08:31:21+00:00"
+        assert lcsb._load_state()["activated_at"] == first
+        assert lcsb.advance_lifecycle()["status"] == lcsb.STATUS_ROLLED_BACK
+
+    def test_d13_a_swap_is_not_executed_once_the_early_stop_applies(self):
+        mgr = _make_order_manager()
+        mgr._orders["OID1"] = _make_open_rec("OID1", "WEAK")
+        lcsb._save_state({"status": lcsb.STATUS_ACTIVE, "activated_at": "2026-10-10T00:00:00+00:00"})
+        lcsb._save_records(self._resolved_records(0, 7, resolved_at="2026-11-20T00:00:00+00:00"))
+        with patch.object(mgr, "_smart_swap_check", return_value=("OID1", "WEAK", 3.0)), \
+             patch.object(mgr, "execute_late_cap_swap") as mock_exec:
+            result = lcsb.register_late_cap_swap_opportunity(mgr, _signal(), _decision(8.5), "2026-12-03")
+        assert result is False
+        mock_exec.assert_not_called()
+        assert mgr._orders["OID1"].status == "open"
+        assert lcsb.get_status() == lcsb.STATUS_ROLLED_BACK
+        assert any(r.weak_symbol == "WEAK" and r.is_real_swap is False for r in lcsb._load_records())   # still learning
+
 
 # ---------------------------------------------------------------------------
 # E — get_readiness_status()

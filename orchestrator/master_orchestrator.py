@@ -7971,6 +7971,16 @@ class MasterOrchestrator:
         except Exception as _recon_exc:
             log.debug("[BrokerReconciliation] error (non-critical): %s", _recon_exc)
 
+        # ── Why-trades-fail summary (read-only): losing trades by cause, last 14 days ──
+        try:
+            from learning_system.exit_analytics import summarize_loss_causes
+            _lc = summarize_loss_causes(14)
+            if _lc["losers"]:
+                log.info("[LossCauses] last %dd: %d losers of %d trades | %s",
+                         _lc["window_days"], _lc["losers"], _lc["trades"], _lc["by_cause"])
+        except Exception as _lc_exc:
+            log.debug("[LossCauses] error (non-critical): %s", _lc_exc)
+
         # ── 7-day audit follow-up: standing execution-conversion metric ──────
         # Measures the approved -> actually-placed order rate daily (audit
         # found only 3/59 = 5% over 7 days, with zero prior visibility).
