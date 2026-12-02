@@ -90,6 +90,12 @@ class PortfolioAllocationAI:
         else:
             _conf_norm = max(0.0, min(sig.confidence / 10.0, 1.0)) if sig.confidence > 0 else 0.7
         _risk_pct  = MAX_RISK_PER_TRADE_PCT * (0.6 + _conf_norm * 0.8)
+        if getattr(sig, "selection_engine", False):
+            # Same rule as CapitalRiskEngine: the engine's stop is a disaster stop (1-5%), so risk is a
+            # fixed share of capital. The generic 0.25% x 0.6 sized APLAPOLLO (Rs 80 stop) to 0 shares on
+            # 1 and 2 Dec 2026 and the signal vanished here.
+            from selection_engine import settings as _se
+            _risk_pct = _se.ENGINE_RISK_PCT
         qty = risk_per_trade(
             capital  = TOTAL_CAPITAL,
             risk_pct = _risk_pct,

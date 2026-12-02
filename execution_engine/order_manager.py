@@ -1372,7 +1372,7 @@ class OrderManager:
     # verification), exactly as for any other expired carry. No operator decision is involved.
     ORPHAN_CONFIRM_MINUTES = 60        # the same gap must persist this long (settlement/netting races)
     ORPHAN_AUDIT_EVERY_MINUTES = 15
-    ORPHAN_UNKNOWN_AGE_DAYS = 10       # unknown provenance counts as older than any carry budget
+    ORPHAN_UNKNOWN_AGE_DAYS = 15       # unknown provenance: past 2x the longest carry budget, so expiry never waits on a price
     ORPHAN_STOP_PCT = 0.03
     ORPHAN_TARGET_PCT = 0.06
     ORPHAN_STRATEGY = "ORPHAN_ADOPTED"
@@ -1464,6 +1464,14 @@ class OrderManager:
                 restore_time=now)
         self._append_live_journal("OPEN", rec, extra={"adopted": True,
                                                        "original_placed_at": placed_at.isoformat()})
+        # A record created mid-session is not covered by the startup registration, so without this
+        # it gets no price validation and no stop/target monitoring, and carry expiry defers it.
+        monitor = getattr(self, "_trade_monitor", None)
+        if monitor is not None:
+            try:
+                monitor.register(rec)
+            except Exception as exc:
+                log.warning("[OrphanAdoption] could not register %s with the trade monitor: %s", sym, exc)
         log.warning("[OrphanAdoption] %s x%d (avg %.2f) held at the broker but untracked — adopted as %s; "
                     "carry expiry will exit it.", sym, qty, entry, order_id)
         try:
@@ -2070,8 +2078,18 @@ class OrderManager:
             return
         try:
             if self._broker_sl_alive(rec) and hasattr(self._broker, "cancel_order"):
-                self._broker.cancel_order(rec.sl_order_id)
-                log.info("[BrokerSL] Cancelled stop %s for %s before system exit.", rec.sl_order_id, rec.symbol)
+                sl_id = rec.sl_order_id
+                self._broker.cancel_order(sl_id)
+                log.info("[BrokerSL] Cancelled stop %s for %s before system exit.", sl_id, rec.symbol)
+                # A pending stop locks the shares an exit order needs, and Dhan releases the lock
+                # asynchronously: RELIANCE (2026-12-02) had its exit rejected as "sell more than you
+                # currently hold" in the same minute its stop was cancelled. Wait until the stop is
+                # really gone (bounded) before the caller places the exit.
+                for _ in range(4):
+                    raw = str((self._broker.get_order_status(sl_id) or {}).get("status", "")).upper()
+                    if raw not in self._SL_LIVE_STATUSES:
+                        break
+                    time.sleep(1.0)
         except Exception as exc:
             log.warning("[BrokerSL] Could not cancel stop %s for %s: %s", rec.sl_order_id, rec.symbol, exc)
         finally:

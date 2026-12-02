@@ -240,6 +240,16 @@ class TestOrphanAdoption:
         rec = next(iter(om._orders.values()))
         age = omod._trading_days_elapsed(rec.placed_at, self.T0 + timedelta(minutes=61))
         assert age >= omod._carry_days_for(rec.strategy)
+        # Past 2x its budget, so expiry no longer defers waiting for a validated price.
+        assert age >= 2 * omod._carry_days_for(rec.strategy)
+
+    def test_adopted_position_is_registered_with_the_trade_monitor(self, tmp_path):
+        om = self._live(tmp_path, [self.SBIN])
+        om._trade_monitor = MagicMock()
+        om.adopt_untracked_holdings(self.T0)
+        om.adopt_untracked_holdings(self.T0 + timedelta(minutes=61))
+        om._trade_monitor.register.assert_called_once()
+        assert om._trade_monitor.register.call_args[0][0].symbol == "SBIN"
 
     def test_a_changed_gap_restarts_the_confirmation(self, tmp_path):
         om = self._live(tmp_path, [dict(self.SBIN)])
@@ -343,3 +353,58 @@ class TestGateDefault:
                                     {"date": d, "symbol": sym, "direction": "BUY", "vetoed": vetoed, "price": price})
         state = scorecard.score_gate(fs, tmp_path)
         assert state["enforce"] is True and scorecard.gate_enforced(tmp_path) is True
+
+
+# ── stop cancellation must finish before the exit order ─────────────────────
+
+class TestCancelStopWaitsForRelease:
+    def test_waits_until_the_stop_is_really_gone(self):
+        b = MagicMock()
+        # alive check, then two "still cancelling" polls, then released
+        b.get_order_status.side_effect = [{"status": "TRIGGER_PENDING"}, {"status": "TRIGGER_PENDING"},
+                                          {"status": "TRIGGER_PENDING"}, {"status": "CANCELLED"}]
+        om = _om(b)
+        rec = _rec(direction="BUY", sl_order_id="SL1", sl_placed_date=datetime.now().date().isoformat())
+        with patch.object(omod.time, "sleep") as slept:
+            om._cancel_broker_sl(rec)
+        b.cancel_order.assert_called_once_with("SL1")
+        assert b.get_order_status.call_count == 4 and slept.call_count == 2
+        assert rec.sl_order_id == ""
+
+    def test_wait_is_bounded_when_the_stop_never_clears(self):
+        b = MagicMock()
+        b.get_order_status.return_value = {"status": "TRIGGER_PENDING"}
+        om = _om(b)
+        rec = _rec(direction="BUY", sl_order_id="SL1", sl_placed_date=datetime.now().date().isoformat())
+        with patch.object(omod.time, "sleep") as slept:
+            om._cancel_broker_sl(rec)
+        assert slept.call_count == 4 and rec.sl_order_id == ""
+
+
+# ── engine signals are sized on the engine's own risk, not 0.25% x 0.6 ─────
+
+class TestPortfolioAllocationEngineSizing:
+    def _sig(self, engine):
+        from models.trade_signal import TradeSignal, SignalDirection, SignalType
+        from tests.test_selection_engine_001 import _panel  # noqa: F401  (ensures package import path)
+        s = TradeSignal(symbol="APLAPOLLO", signal_type=SignalType.EQUITY, direction=SignalDirection.SHORT,
+                        entry_price=1600.0, stop_loss=1680.55, target_price=1422.0, quantity=0,
+                        confidence=7.2, strategy_name="Selection_Engine")
+        s.selection_engine = engine
+        return s
+
+    def _size(self, sig):
+        from risk_control.portfolio_allocation_ai import PortfolioAllocationAI
+        pa = PortfolioAllocationAI.__new__(PortfolioAllocationAI)
+        snap = MagicMock()
+        with patch.object(PortfolioAllocationAI, "_bucket_capital", return_value=7500.0), \
+             patch("risk_control.portfolio_allocation_ai.TOTAL_CAPITAL", 27000.0):
+            return pa._size(sig, snap, None)
+
+    def test_wide_stop_engine_signal_is_no_longer_sized_to_zero(self):
+        out = self._size(self._sig(True))
+        assert out is not None and out.quantity >= 1
+
+    def test_non_engine_signal_keeps_the_generic_sizing(self):
+        assert self._size(self._sig(False)) is None   # 0.25% x 0.6 of 27k against an 80 stop is 0 shares
+
