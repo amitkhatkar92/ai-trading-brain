@@ -38,6 +38,7 @@ jobs:
             'data/rejection_attribution/*'
             'data/universe_selection_learning/*'
             'data/pipeline_health/*'
+            'data/reconciliation/*'
             'data/selection_engine/*'
             'data/sector_classification_cache.json'
             'data/nse_holidays_synced.json'

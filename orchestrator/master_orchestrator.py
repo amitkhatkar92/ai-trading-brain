@@ -7951,6 +7951,26 @@ class MasterOrchestrator:
         except Exception as _rej_attr_exc:
             log.debug("[RejectionAttribution] monitor error (non-critical): %s", _rej_attr_exc)
 
+        # ── Broker-vs-journal P&L reconciliation (read-only) ─────────────────
+        # Rebuilds realised P&L from Dhan's own fills and flags journal closes with no broker
+        # fill (phantom exits) and days where the two disagree. Alerts only on newly seen phantoms.
+        try:
+            if not self.order_manager._paper_mode:
+                from analysis.broker_pnl_reconciliation import run_daily_reconciliation
+                _recon = run_daily_reconciliation(getattr(self.order_manager, "_broker", None))
+                if _recon.get("status") == "OK":
+                    log.info("[BrokerReconciliation] journal=%.2f broker=%.2f flagged_days=%d phantom=%d new_phantom=%d",
+                             _recon["journal_total"], _recon["broker_total"], len(_recon["days_flagged"]),
+                             len(_recon["phantom_closes"]), len(_recon["new_phantoms"]))
+                    if _recon["new_phantoms"]:
+                        from notifications.notifier_manager import get_notifier as _recon_ntf
+                        _names = ", ".join(f"{p['symbol']} {p['date']}" for p in _recon["new_phantoms"][:6])
+                        _recon_ntf().send_alert(
+                            f"⚠️ <b>[BrokerReconciliation]</b> {len(_recon['new_phantoms'])} journal close(s) have no "
+                            f"broker fill: {_names}. Learning evidence for these trades is not real.")
+        except Exception as _recon_exc:
+            log.debug("[BrokerReconciliation] error (non-critical): %s", _recon_exc)
+
         # ── 7-day audit follow-up: standing execution-conversion metric ──────
         # Measures the approved -> actually-placed order rate daily (audit
         # found only 3/59 = 5% over 7 days, with zero prior visibility).
