@@ -7981,6 +7981,14 @@ class MasterOrchestrator:
         except Exception as _lc_exc:
             log.debug("[LossCauses] error (non-critical): %s", _lc_exc)
 
+        # ── Experiment governor: flag experiments past their decision date ──
+        try:
+            from research_governance.governor import run_daily_check as _exp_check
+            from notifications.notifier_manager import get_notifier as _exp_ntf
+            _exp_check(notify=lambda m: _exp_ntf().send_alert("🧪 <b>[ExperimentGovernor]</b> " + m))
+        except Exception as _exp_exc:
+            log.debug("[ExperimentGovernor] error (non-critical): %s", _exp_exc)
+
         # ── 7-day audit follow-up: standing execution-conversion metric ──────
         # Measures the approved -> actually-placed order rate daily (audit
         # found only 3/59 = 5% over 7 days, with zero prior visibility).

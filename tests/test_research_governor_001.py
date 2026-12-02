@@ -1,0 +1,43 @@
+import json
+import os
+import tempfile
+from datetime import date
+
+from research_governance import governor
+
+
+def test_shipped_registry_is_complete_and_valid():
+    exps = governor.load_registry()
+    assert len(exps) >= 10
+    assert governor.validate(exps) == []
+
+
+def test_validate_flags_missing_fields_bad_decision_and_duplicates():
+    good = {k: "x" for k in governor.REQUIRED_FIELDS}
+    good.update(decision="CONTINUE", decision_date="2026-12-31", id="a")
+    bad = dict(good, id="a", success_criteria="", decision="MAYBE", decision_date="soon")
+    problems = governor.validate([good, bad])
+    text = " ".join(problems)
+    assert "duplicate id" in text and "missing success_criteria" in text
+    assert "not in" in text and "ISO date" in text
+
+
+def test_overdue_only_counts_waiting_decisions_on_or_after_due_date():
+    base = {k: "x" for k in governor.REQUIRED_FIELDS}
+    e = lambda i, d, dd: dict(base, id=i, decision=d, decision_date=dd)
+    exps = [e("a", "CONTINUE", "2026-12-02"), e("b", "CONTINUE", "2026-12-03"),
+            e("c", "DISCONTINUE", "2026-11-01"), e("d", "AWAITING_OWNER", "2026-12-01")]
+    assert {x["id"] for x in governor.overdue(exps, date(2026, 12, 2))} == {"a", "d"}
+
+
+def test_daily_check_alerts_once_per_experiment_and_never_raises(monkeypatch):
+    tmp = tempfile.mkdtemp()
+    monkeypatch.setattr(governor, "STATE_PATH", os.path.join(tmp, "s.json"))
+    reg = os.path.join(tmp, "r.json")
+    base = {k: "x" for k in governor.REQUIRED_FIELDS}
+    json.dump({"experiments": [dict(base, id="a", decision="CONTINUE", decision_date="2026-12-01")]}, open(reg, "w"))
+    sent = []
+    s1 = governor.run_daily_check(date(2026, 12, 2), notify=sent.append, registry_path=reg)
+    s2 = governor.run_daily_check(date(2026, 12, 3), notify=sent.append, registry_path=reg)
+    assert s1["overdue"] == ["a"] and len(sent) == 1 and s2["overdue"] == ["a"]
+    assert "error" in governor.run_daily_check(registry_path=os.path.join(tmp, "missing.json"))
