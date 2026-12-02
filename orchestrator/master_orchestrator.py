@@ -5722,6 +5722,11 @@ class MasterOrchestrator:
                 log.info("[IntradayStore] top-up %s", _stats)
             except Exception as _it_exc:
                 log.warning("[IntradayStore] top-up failed (non-critical): %s", _it_exc)
+            try:
+                from positional_research.momentum_book import run_daily as _mom_run
+                log.info("[MomentumBook] %s", _mom_run())
+            except Exception as _mb_exc:
+                log.warning("[MomentumBook] failed (non-critical): %s", _mb_exc)
             finally:
                 self._intraday_topup_running = False
 

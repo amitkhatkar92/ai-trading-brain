@@ -27,6 +27,12 @@ def main(max_minutes: float = 0, start: str = None) -> dict:
     from data_feeds.data_feed_manager import get_feed_manager
     from intraday_research import collector
     feed = get_feed_manager().dhan
+    if not feed._extra_map:   # fresh process: the instrument list loads in a background thread
+        feed._load_instrument_list()
+        for _ in range(90):
+            if feed._extra_map:
+                break
+            time.sleep(2)
     deadline = time.time() + max_minutes * 60 if max_minutes else None
     stats = collector.collect(feed._dhan, feed._lookup, _symbols(), start=start or collector.DEFAULT_START,
                               deadline_ts=deadline)
