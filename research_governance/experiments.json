@@ -39,13 +39,13 @@
       "objective": "Replace the 20/20 and 5/5 research chain with a walk-forward ranked pool and implementable-net scorecard that sizes each side automatically.",
       "baseline": "Random selection from the liquid universe; pool recall 1.52 of 20 by chance.",
       "started": "2026-11-27",
-      "observations": "68 ranked dates; SHORT PROBATION, LONG PAUSED; pool recall last 3 days UP 1.67 / DOWN 1.33 of 20 (random 1.52).",
+      "observations": "68 ranked dates; SHORT PROBATION, LONG PAUSED; pool recall last 3 days UP 1.67 / DOWN 1.33 of 20 (random 1.52). 5-minute backtest of the engine's own picks, entry 10:00, exit 14:00, 0.20% cost, 53 seeded SHORT days: gross +0.25%, net +0.05% (t 0.4), market-neutral gross +0.17% (t 1.4); LONG 66 days net -0.36% (t -3.4). So SHORT is break-even at best and LONG loses, matching the allocation.",
       "validation_period": "40 resolved implementable outcomes per side, expected about 2027-01-29.",
       "success_criteria": "Per-side net implementable return > 0 with t >= 2 over 40 outcomes (scorecard moves side to ACTIVE).",
       "failure_criteria": "Net return <= 0 at 40 outcomes keeps or returns the side to PAUSED.",
       "decision_date": "2026-12-31",
       "decision": "CONTINUE",
-      "next_action": "Interim review 2026-12-31 using the intraday 5-minute data: if the intraday study shows the entry window is wrong, redesign the entry time, not the ranking.",
+      "next_action": "Keep SHORT at 2 picks (already inside authorised risk). On 2026-12-31: if live SHORT net is <= 0 over the resolved days, set SHORT to PAUSED and stop the engine; otherwise continue to 40 outcomes. No change to the entry window: 5-minute data shows 10:00 to 14:00 is the best of the windows tested.",
       "status": "ACTIVE_PROBATION"
     },
     {
@@ -174,14 +174,14 @@
       "objective": "Establish whether intraday features (first-hour behaviour, gap behaviour, VWAP, relative volume, breakouts) hold exploitable edges.",
       "baseline": "Daily-bar edge: slow 250-day momentum only, no short-term edge net of cost.",
       "started": "2026-12-02",
-      "observations": "Dhan serves 5-minute history back to at least 2024-10; seeding the active universe starts after the 2026-12-02 close.",
-      "validation_period": "Walk-forward over about 24 months, one pass per hypothesis family, shuffled-label control.",
+      "observations": "Seeded 18.1M five-minute bars for 493 symbols, 2024-10 to 2026-12 (0 failed calls). Full study on 483 symbols, 514 sessions, 1.15M symbol-session-decision rows, costs 0.20% round trip: 360 single-feature decile rules, 6,588 one- and two-condition rules (all days, market up, market down), walk-forward ridge on 12 features. Result: 0 rules validated on real labels (0 on shuffled labels), best gross spread about 0.07% against 0.20% cost, ridge IC +0.007 to +0.010 with net -0.16% to -0.21% per trade. Early movers are visible (by 10:15, 62% of the day's top-20 gainers were in the early top-40 risers versus 9% by chance), but the move that makes them visible is already spent: entering after it has no net edge.",
+      "validation_period": "Complete for these hypothesis families (about 24 months, walk-forward 60/40 plus shuffled controls).",
       "success_criteria": "Out-of-sample net edge > 0 after realistic costs with date-block t >= 2, positive in both halves, and beating shuffled controls.",
       "failure_criteria": "No rule passes the above.",
-      "decision_date": "2026-12-09",
-      "decision": "CONTINUE",
-      "next_action": "First results the day after seeding completes; promotion path research, historical validation, paper/forward validation, controlled deployment within current limits.",
-      "status": "ACTIVE"
+      "decision_date": "2026-12-02",
+      "decision": "DISCONTINUE",
+      "next_action": "Stop intraday rule search on price, volume, VWAP, opening-range, gap, market- and sector-relative features: they carry no net edge in liquid names. Keep the 5-minute store (cheap, appended daily at 17:25) and re-open only for a genuinely new information source (events, order-flow or options data).",
+      "status": "CLOSED_NO_EDGE"
     },
     {
       "id": "positional_momentum_forward",

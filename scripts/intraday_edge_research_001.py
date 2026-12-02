@@ -28,7 +28,8 @@ import pandas as pd
 from intraday_research import features as F
 
 COST = 0.0020                     # intraday round trip incl. slippage (about 0.10% charges + 0.10% slippage)
-CONT = ["gap", "ret_open", "mom3", "vwap_dist", "range_pos", "range_x", "rel_vol", "r1", "r5", "atr"]
+CONT = ["gap", "ret_open", "mom3", "vwap_dist", "range_pos", "range_x", "rel_vol", "r1", "r5", "atr",
+        "rel_mkt", "rel_sector"]
 BIN = ["orb_up", "orb_dn", "gap_filled"]
 TARGETS = ["y_1400", "y_1505"]
 OUT_DIR = os.path.join("data", "intraday_research")
@@ -40,6 +41,28 @@ def tstat(a):
     if len(a) < 10 or a.std(ddof=1) == 0:
         return float("nan")
     return float(a.mean() / (a.std(ddof=1) / math.sqrt(len(a))))
+
+
+def add_context(df, db_path=os.path.join("data", "market_behavior.db")):
+    """Market and sector context at the decision time (uses only bars seen by then)."""
+    g = df.groupby(["date", "k"])["ret_open"]
+    df["mkt_ret"] = g.transform("mean")
+    df["rel_mkt"] = df["ret_open"] - df["mkt_ret"]
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        sec = dict((s.replace(".NS", ""), c) for s, c in con.execute("SELECT symbol, sector FROM universe_stocks"))
+        con.close()
+    except Exception:
+        sec = {}
+    df["sector"] = df["symbol"].map(sec).fillna("UNKNOWN")
+    known = df["sector"] != "UNKNOWN"
+    grp = df[known].groupby(["date", "k", "sector"])["ret_open"]
+    ssum, scnt = grp.transform("sum"), grp.transform("count")
+    # leave-one-out sector mean; undefined (NaN) for unknown sectors or sectors with fewer than 4 peers
+    loo = (ssum - df.loc[known, "ret_open"]) / (scnt - 1).where(scnt > 4)
+    df["rel_sector"] = np.nan
+    df.loc[known, "rel_sector"] = df.loc[known, "ret_open"] - loo
+    return df
 
 
 def add_ranks(df):
@@ -192,17 +215,24 @@ def search(df, tgt, k, shuffle_seed=None, train_frac=0.6):
 def study_search(df, out, n_shuffles=3):
     print("\n== C. Rule search: train on first 60%% of dates, validate on the rest, vs label-shuffled controls")
     real_pass, shuf_pass, tested = [], [], 0
-    for k in (6, 12, 24):
-        for tgt in TARGETS:
-            nrules, ncand, passed = search(df, tgt, k)
-            tested += nrules
-            real_pass += passed
-            print(f"  k={k:2d} {tgt}: rules {nrules}, train candidates {ncand}, validated {len(passed)}")
-    for sd in range(n_shuffles):
-        c = 0
+    regimes = (("all days", df), ("market up at decision time", df[df.mkt_ret > 0]), ("market down", df[df.mkt_ret < 0]))
+    for label, sub in regimes:
+        sub = sub.reset_index(drop=True)
         for k in (6, 12, 24):
             for tgt in TARGETS:
-                c += len(search(df, tgt, k, shuffle_seed=sd)[2])
+                nrules, ncand, passed = search(sub, tgt, k)
+                tested += nrules
+                for p in passed:
+                    p["regime"] = label
+                real_pass += passed
+                print(f"  [{label}] k={k:2d} {tgt}: rules {nrules}, train candidates {ncand}, validated {len(passed)}")
+    for sd in range(n_shuffles):
+        c = 0
+        for label, sub in regimes:
+            sub = sub.reset_index(drop=True)
+            for k in (6, 12, 24):
+                for tgt in TARGETS:
+                    c += len(search(sub, tgt, k, shuffle_seed=sd)[2])
         shuf_pass.append(c)
     print(f"  total rules tested {tested}; validated on real labels {len(real_pass)}; validated on shuffled labels {shuf_pass}")
     print("  (a real result must clearly exceed the shuffled count; the difference is the evidence)")
@@ -222,7 +252,8 @@ def study_walkforward(df, out):
     feats = ["rk_" + c for c in CONT] + BIN
     res = {}
     for k in (6, 12, 24):
-        s = df[df.k == k].dropna(subset=feats + ["y_1505_x"]).reset_index(drop=True)
+        s = df[df.k == k].dropna(subset=["y_1505_x"]).reset_index(drop=True)
+        s[feats] = s[feats].fillna(0.5)
         dates = sorted(s.date.unique())
         if len(dates) < 200:
             continue
@@ -263,6 +294,7 @@ def main():
     print("symbols with enough history:", len(syms))
     df = F.build_panel(con, syms)
     print("panel rows", len(df), "dates", df.date.nunique(), "first", df.date.min(), "last", df.date.max(), "| built in %.0fs" % (time.time() - t0))
+    df = add_context(df)
     df = add_ranks(df)
     out = {"symbols": len(syms), "rows": int(len(df)), "first": df.date.min(), "last": df.date.max(), "cost": COST}
     study_visibility(df, out)

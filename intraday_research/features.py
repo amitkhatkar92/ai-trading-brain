@@ -113,14 +113,22 @@ def session_rows(symbol: str, sessions: Dict[str, np.ndarray], slots: Sequence[i
 
 
 def build_panel(con: sqlite3.Connection, symbols: Sequence[str]) -> pd.DataFrame:
-    rows: List[dict] = []
+    frames: List[pd.DataFrame] = []
     for s in symbols:
         sess = load_sessions(con, s)
         if len(sess) > WARMUP_DAYS + 5:
-            rows.extend(session_rows(s, sess))
-    df = pd.DataFrame(rows)
-    if df.empty:
-        return df
+            f = pd.DataFrame(session_rows(s, sess))
+            if f.empty:
+                continue
+            num = f.select_dtypes("float64").columns
+            f[num] = f[num].astype("float32")      # keep the full-universe panel small
+            f["symbol"] = f["symbol"].astype("category")
+            frames.append(f)
+    if not frames:
+        return pd.DataFrame()
+    df = pd.concat(frames, ignore_index=True)
+    del frames
+    df["symbol"] = df["symbol"].astype(str)
     # drop corporate-action style steps (unadjusted data) and add market-neutral targets
     bad = (df["gap"].abs() > 0.30) | (df["y_1505"].abs() > 0.30)
     df = df[~bad].copy()
