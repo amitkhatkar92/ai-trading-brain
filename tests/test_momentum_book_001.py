@@ -62,7 +62,7 @@ def test_summary_verdicts_follow_the_preregistered_rule():
     def write(vals):
         with open(path, "w") as f:
             for i, v in enumerate(vals):
-                f.write(json.dumps({"date": f"d{i}", "status": "OK", "entry_date": f"2027-{1 + i // 25:02d}-01", "excess": v}) + "\n")
+                f.write(json.dumps({"date": f"2027-{1 + i // 25:02d}-{1 + i % 25:02d}", "status": "OK", "entry_date": f"2027-{1 + i // 25:02d}-01", "excess": v}) + "\n")
     write([0.02] * 3)
     assert M.summary(d)["verdict"] == "COLLECTING"
     rng = np.random.default_rng(0)
@@ -76,3 +76,12 @@ def test_summary_verdicts_follow_the_preregistered_rule():
 
 def test_run_daily_never_raises():
     assert M.run_daily(db_path="missing.db", out_dir=tempfile.mkdtemp())["status"] == "ERROR"
+
+
+def test_pre_forward_dates_never_count_toward_the_verdict():
+    d = tempfile.mkdtemp()
+    with open(os.path.join(d, "momentum_results.jsonl"), "w") as f:
+        for i in range(80):
+            f.write(json.dumps({"date": f"2026-11-{1 + i % 28:02d}", "status": "OK", "entry_date": "2026-11-30", "excess": 0.05}) + "\n")
+    s = M.summary(d)
+    assert s["resolved_dates"] == 0 and s["verdict"] == "COLLECTING"

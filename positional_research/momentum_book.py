@@ -33,6 +33,9 @@ MIN_PRICE = 20.0
 STEP = 0.30
 DECISION_MIN_DATES = 60
 PROMOTE_MIN_EXCESS = 0.008
+# Dates before this overlap the sample in which the rule was found; they are kept for reference
+# but never counted toward the forward verdict.
+FORWARD_START = "2026-12-02"
 
 
 def load_panel(db_path: str = DB_PATH, sessions: int = 330) -> Tuple[pd.DataFrame, pd.DataFrame]:
@@ -150,7 +153,8 @@ def run_daily(db_path: str = DB_PATH, out_dir: str = OUT_DIR) -> Dict:
 
 
 def summary(out_dir: str = OUT_DIR) -> Dict:
-    rows = [r for r in _read_jsonl(os.path.join(out_dir, "momentum_results.jsonl")) if r.get("status") == "OK"]
+    rows = [r for r in _read_jsonl(os.path.join(out_dir, "momentum_results.jsonl"))
+            if r.get("status") == "OK" and str(r.get("date", "")) >= FORWARD_START]
     n = len(rows)
     out = {"resolved_dates": n, "decision_at": DECISION_MIN_DATES}
     if n < 5:
