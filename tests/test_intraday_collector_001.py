@@ -79,3 +79,14 @@ def test_end_date_is_passed_exclusive_plus_one():
     collector.collect(dhan, lambda s: {"security_id": "1", "segment": "NSE_EQ"}, ["AAA"], start="2025-06-01",
                       end="2025-06-05", con=con, sleep=lambda x: None)
     assert dhan.calls[0]["to_date"] == "2025-06-06"
+
+
+def test_topup_is_scheduled_after_close_and_cli_only_disables_logging():
+    import config
+    from pathlib import Path
+    assert config.SCHEDULE["intraday_5m_topup"] > config.SCHEDULE["selection_engine_score"]
+    orch = Path("orchestrator/master_orchestrator.py").read_text(encoding="utf-8")
+    assert 'SCHEDULE["intraday_5m_topup"]' in orch and "_run_intraday_topup" in orch
+    seed = Path("scripts/seed_intraday_5m_001.py").read_text(encoding="utf-8")
+    main_body = seed.split("def main", 1)[1].split("if __name__", 1)[0]
+    assert "logging.disable" not in main_body

@@ -5702,6 +5702,31 @@ class MasterOrchestrator:
         except Exception as _ph_exc:
             log.warning("[PipelineHealth] check failed (non-critical): %s", _ph_exc)
 
+    def _run_intraday_topup(self) -> None:
+        """DTA-INTRADAY-RESEARCH-001: after the close, append new 5-minute bars to the isolated
+        research store (data/intraday_5m.db). Background thread, 25-minute cap, never raises,
+        never touches orders. Scheduled once a day at 17:25 IST."""
+        from config import is_nse_holiday
+        if datetime.now().weekday() >= 5 or is_nse_holiday():
+            return
+        import threading as _thr
+        if getattr(self, "_intraday_topup_running", False):
+            return
+        self._intraday_topup_running = True
+
+        def _job():
+            try:
+                import time as _t
+                from scripts.seed_intraday_5m_001 import main as _seed
+                _stats = _seed(max_minutes=25)
+                log.info("[IntradayStore] top-up %s", _stats)
+            except Exception as _it_exc:
+                log.warning("[IntradayStore] top-up failed (non-critical): %s", _it_exc)
+            finally:
+                self._intraday_topup_running = False
+
+        _thr.Thread(target=_job, daemon=True, name="IntradayTopUp").start()
+
     def _run_selection_engine_daily(self) -> None:
         """DTA-SELECTION-ENGINE-001: refit if due, build today's ranks / pool / 5-5, score finished
         days, update side allocation and gate. Idempotent; runs in a background thread because a
@@ -9509,6 +9534,7 @@ class MasterOrchestrator:
         sched_lib.every().day.at(SCHEDULE["selection_engine_build"]).do(self._run_selection_engine_daily)
         sched_lib.every().day.at(SCHEDULE["selection_engine_exit"]).do(self._do_selection_engine_exit)
         sched_lib.every().day.at(SCHEDULE["selection_engine_score"]).do(self._run_selection_engine_daily)
+        sched_lib.every().day.at(SCHEDULE["intraday_5m_topup"]).do(self._run_intraday_topup)
 
         # ── Fix 1: Intraday candidate TTL refresh — 11:30 and 13:30 IST ──────
         # Re-validates expired prepared candidates against live LTPs.

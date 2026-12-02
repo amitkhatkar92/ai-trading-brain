@@ -24,7 +24,6 @@ def _symbols():
 
 
 def main(max_minutes: float = 0, start: str = None) -> dict:
-    logging.disable(logging.CRITICAL)
     from data_feeds.data_feed_manager import get_feed_manager
     from intraday_research import collector
     feed = get_feed_manager().dhan
@@ -36,5 +35,6 @@ def main(max_minutes: float = 0, start: str = None) -> dict:
 
 
 if __name__ == "__main__":
+    logging.disable(logging.CRITICAL)   # CLI only: never silence logging inside the live process
     mm = float(sys.argv[1]) if len(sys.argv) > 1 else 0
     main(mm)

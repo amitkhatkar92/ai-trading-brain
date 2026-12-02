@@ -166,6 +166,7 @@ SCHEDULE = {
     "selection_engine_build": "08:20",   # refit if due, build today's ranks / 20-20 pool / 5-5 (after the 08:03 OHLCV refresh)
     "selection_engine_exit":  "14:00",   # time exit for the engine's intraday positions (evidenced exit window)
     "selection_engine_score": "16:55",   # score yesterday's picks vs the real session (after the 16:47 OHLCV refresh)
+    "intraday_5m_topup":      "17:25",   # DTA-INTRADAY-RESEARCH-001: append the day's 5-minute bars to the research store (after the close)
 }
 
 # Continuous monitoring (Q2 — light scan interval)
