@@ -252,13 +252,18 @@ def score_gate(fs: FeatureSet, data_dir: Path = S.DATA_DIR) -> Dict[str, Any]:
     p = [x["ret"] for x in resolved if not x["vetoed"]]
     prev = _read_json(data_dir / "gate_state.json", {"enforce": S.GATE_ENFORCE_DEFAULT})
     enforce = bool(prev.get("enforce", S.GATE_ENFORCE_DEFAULT))
+    # Enforcement is only valid when this scorer itself switched it on from forward evidence. A state
+    # file carried over from an old default (enforce true, no evidence flag) must never enforce.
+    confirmed = bool(prev.get("evidence_confirmed", False))
+    if enforce and not confirmed:
+        enforce = False
     diff = (float(np.mean(v)) - float(np.mean(p))) if v and p else None
     if len(v) >= S.GATE_MIN_RESOLVED and len(p) >= S.GATE_MIN_RESOLVED and diff is not None:
         if enforce and diff > S.GATE_DISABLE_IF_VETOED_BETTER_BY:
-            enforce = False
+            enforce, confirmed = False, False
         elif not enforce and diff < -S.GATE_DISABLE_IF_VETOED_BETTER_BY:
-            enforce = True
-    state = {"enforce": enforce, "vetoed_n": len(v), "passed_n": len(p),
+            enforce, confirmed = True, True
+    state = {"enforce": enforce, "evidence_confirmed": confirmed, "vetoed_n": len(v), "passed_n": len(p),
              "vetoed_mean": float(np.mean(v)) if v else None, "passed_mean": float(np.mean(p)) if p else None,
              "vetoed_minus_passed": diff, "updated_at": datetime.now().isoformat(timespec="seconds")}
     _write_json(data_dir / "gate_state.json", state)
@@ -266,5 +271,5 @@ def score_gate(fs: FeatureSet, data_dir: Path = S.DATA_DIR) -> Dict[str, Any]:
 
 
 def gate_enforced(data_dir: Path = S.DATA_DIR) -> bool:
-    return bool(_read_json(data_dir / "gate_state.json", {"enforce": S.GATE_ENFORCE_DEFAULT})
-                .get("enforce", S.GATE_ENFORCE_DEFAULT))
+    st = _read_json(data_dir / "gate_state.json", {"enforce": S.GATE_ENFORCE_DEFAULT})
+    return bool(st.get("enforce", S.GATE_ENFORCE_DEFAULT)) and bool(st.get("evidence_confirmed", False))

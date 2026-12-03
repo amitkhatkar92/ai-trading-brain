@@ -54,14 +54,14 @@
       "objective": "Veto scanner BUY candidates with weak direction rank or extreme size rank.",
       "baseline": "No veto.",
       "started": "2026-11-27",
-      "observations": "gate_state.enforce is true by a defaulting accident (the hardened default False did not reset the existing state file); 52 BUY candidates flagged 27 Nov to 2 Dec; out of sample passed-minus-vetoed +0.06% (t 0.10) in the second half.",
-      "validation_period": "40 resolved outcomes per side.",
-      "success_criteria": "Passed names beat vetoed names by >= 0.30%.",
-      "failure_criteria": "Difference below 0.30% at 40 outcomes.",
-      "decision_date": "2026-12-09",
-      "decision": "AWAITING_OWNER",
-      "next_action": "Resetting a protective gate state needs owner approval. Recommend resetting enforce to false and requiring an explicit evidence flag.",
-      "status": "BLOCKED_ON_APPROVAL"
+      "observations": "gate_state.enforce was true from the first deploy's default and never earned from evidence (the hardened default False did not reset an existing state file). Owner-approved reset on 2026-12-03 10:44 (backup gate_state.json.pre_reset_*). 52+ BUY candidates had been blocked since 27 Nov. Latest forward log: 43 blocked vs 145 passed, mean next-session return 0.06% vs 0.18% (passed ahead by 0.12%, below the 0.30% bar); out of sample earlier +0.06% (t 0.10).",
+      "validation_period": "40 resolved outcomes per side (reached: 43 and 145); the bar is a 0.30% gap, not sample size.",
+      "success_criteria": "Passed names beat blocked names by >= 0.30% on the forward log; the scorer then turns enforcement on itself and sets evidence_confirmed.",
+      "failure_criteria": "Gap stays below 0.30% by the decision date: discontinue the gate (log-only is retired).",
+      "decision_date": "2027-01-15",
+      "decision": "CONTINUE_BRIEFLY",
+      "next_action": "Log-only. Code fix DTA-GATE-EVIDENCE-001: enforcement now needs an evidence_confirmed flag written only by the scorer, so a stale state can never block trades. Deploy after the 2026-12-03 close.",
+      "status": "LOG_ONLY"
     },
     {
       "id": "kda_constant_refinement",

@@ -268,7 +268,7 @@ class TestGate:
         return live.apply_scanner_gate(sig, "AAA.NS", "ok", data_dir)
 
     def _enforce(self, data_dir):
-        scorecard._write_json(data_dir / "gate_state.json", {"enforce": True})
+        scorecard._write_json(data_dir / "gate_state.json", {"enforce": True, "evidence_confirmed": True})
 
     def test_default_is_log_only_but_still_annotates_and_logs(self, data_dir):
         sig, reason = self._gate(data_dir, self._sig("BUY"))

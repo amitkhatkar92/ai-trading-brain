@@ -408,3 +408,29 @@ class TestPortfolioAllocationEngineSizing:
     def test_non_engine_signal_keeps_the_generic_sizing(self):
         assert self._size(self._sig(False)) is None   # 0.25% x 0.6 of 27k against an 80 stop is 0 shares
 
+
+
+class TestGateNeedsEvidenceFlag:
+    """DTA-GATE-EVIDENCE-001: a persisted enforce=true without the evidence flag must never veto."""
+
+    def test_legacy_enforcing_state_does_not_enforce(self, tmp_path):
+        import json
+        from selection_engine import scorecard
+        (tmp_path / "gate_state.json").write_text(json.dumps({"enforce": True, "vetoed_n": 16, "passed_n": 90}))
+        assert scorecard.gate_enforced(tmp_path) is False
+
+    def test_evidence_confirmed_state_enforces(self, tmp_path):
+        import json
+        from selection_engine import scorecard
+        (tmp_path / "gate_state.json").write_text(json.dumps({"enforce": True, "evidence_confirmed": True}))
+        assert scorecard.gate_enforced(tmp_path) is True
+
+    def test_scoring_clears_a_legacy_enforce_flag(self, tmp_path):
+        import json
+        from selection_engine import scorecard
+        from selection_engine.dataset import build_features
+        from tests.test_selection_engine_001 import _panel
+        (tmp_path / "gate_state.json").write_text(json.dumps({"enforce": True}))
+        state = scorecard.score_gate(build_features(_panel()), tmp_path)
+        assert state["enforce"] is False and state["evidence_confirmed"] is False
+        assert scorecard.gate_enforced(tmp_path) is False
