@@ -20,7 +20,40 @@ log = logging.getLogger(__name__)
 
 OUT_PATH = os.path.join("data", "research_governance", "scorecard.jsonl")
 EXIT_DIR = os.path.join("data", "exit_analytics")
+JOURNAL_PATH = os.path.join("data", "live", "live_orders.jsonl")
 STUDY_GLOB = os.path.join("data", "intraday_research", "study_*.json")
+_IST_SHIFT_S = 19800
+
+
+def _journal_rows(path: str = JOURNAL_PATH) -> List[Dict]:
+    """Closed trades from the live order journal (authoritative: it includes carry-expiry closes,
+    which the exit analytics never recorded). One row per CLOSE event, dated in IST."""
+    rows: List[Dict] = []
+    seen = set()
+    try:
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                try:
+                    r = json.loads(line)
+                except ValueError:
+                    continue
+                if r.get("event") != "CLOSE" or r.get("pnl") is None:
+                    continue
+                try:
+                    from datetime import datetime, timedelta
+                    ts = datetime.fromisoformat(str(r["timestamp"]).replace("Z", "+00:00"))
+                    day = (ts + timedelta(seconds=_IST_SHIFT_S)).date().isoformat() if ts.tzinfo else ts.date().isoformat()
+                except (KeyError, ValueError):
+                    continue
+                key = (r.get("order_id"), r.get("reason"), r.get("pnl"), day)
+                if key in seen:
+                    continue
+                seen.add(key)
+                rows.append({"trading_date": day, "pnl": float(r["pnl"]), "reason": r.get("reason") or "",
+                             "strategy": r.get("strategy") or "", "symbol": r.get("symbol") or ""})
+    except OSError:
+        return []
+    return rows
 
 
 def _exit_rows(directory: str = EXIT_DIR) -> List[Dict]:
@@ -44,15 +77,26 @@ def _window(rows: List[Dict], start: date, end: date) -> Dict:
     gross = [float(r["gross_pnl"]) for r in sel if r.get("gross_pnl") is not None]
     rs = [float(r["result_r"]) for r in sel if r.get("result_r") is not None]
     n = len(sel)
+    by_reason: Dict[str, Dict] = {}
+    for r in sel:
+        k = str(r.get("reason") or "")
+        if not k:
+            continue
+        b = by_reason.setdefault(k, {"n": 0, "net": 0.0, "wins": 0})
+        b["n"] += 1
+        b["net"] = round(b["net"] + float(r.get("pnl") or 0), 2)
+        b["wins"] += 1 if float(r.get("pnl") or 0) > 0 else 0
     return {"trades": n,
             "win_rate": round(sum(1 for p in pnl if p > 0) / n, 3) if n else None,
             "net_pnl": round(sum(pnl), 2), "gross_pnl": round(sum(gross), 2) if gross else None,
-            "mean_r": round(sum(rs) / len(rs), 3) if rs else None}
+            "mean_r": round(sum(rs) / len(rs), 3) if rs else None,
+            **({"by_exit_reason": by_reason} if by_reason else {})}
 
 
 def trading_scorecard(today: Optional[date] = None, rows: Optional[List[Dict]] = None) -> Dict:
     today = today or date.today()
-    rows = _exit_rows() if rows is None else rows
+    if rows is None:
+        rows = _journal_rows() or _exit_rows()
     end = today + timedelta(days=1)
     return {"last_30d": _window(rows, today - timedelta(days=29), end),
             "previous_30d": _window(rows, today - timedelta(days=59), today - timedelta(days=29))}

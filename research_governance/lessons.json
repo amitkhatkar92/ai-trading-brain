@@ -1,0 +1,53 @@
+{
+  "purpose": "Verified lessons retained so agents and reviews do not re-derive them. Append only; each lesson names the evidence and the action taken or pending.",
+  "lessons": [
+    {
+      "id": "L-2026-12-03-01", "date": "2026-12-03", "area": "measurement",
+      "lesson": "The exit analytics never recorded carry-expiry closes (the winners), so any metric built on them showed only losers. The live order journal CLOSE rows are the authoritative record.",
+      "evidence": "Journal closes since 2026-11-01: 36 trades, net +286, 50% wins. Exit analytics for the same period showed 14% wins.",
+      "action": "Daily trading scorecard now reads the journal (by exit reason). Done."
+    },
+    {
+      "id": "L-2026-12-03-02", "date": "2026-12-03", "area": "exits",
+      "lesson": "KDA entries that reach the 5-day carry expiry mostly win; entries cut by EARLY_LOSS never did, but the stock was flat afterwards, so the cut is protective, not harmful.",
+      "evidence": "Since 2026-11-01 KDA_AUTHORITY: SESSION_EXPIRED 9 closes +865 (89% wins); EARLY_LOSS 7 closes -667 (0% wins). After EARLY_LOSS/STOP exits, 3-session move averaged -0.67% (n=6), 5-session +0.33% (n=5).",
+      "action": "Do not loosen EARLY_LOSS. Revisit with more exits; no change made."
+    },
+    {
+      "id": "L-2026-12-03-03", "date": "2026-12-03", "area": "swaps",
+      "lesson": "A swapped-out position can show a positive P&L and still be a bad swap: judge a swap against holding, not against zero.",
+      "evidence": "LATE_CAP_SWAP closes since 2026-11-01: 7 trades +327, yet 8 of 12 swapped-out names would have done better held (earlier audit).",
+      "action": "Late-Cap Swap stays paused; evaluation already compares with holding."
+    },
+    {
+      "id": "L-2026-12-03-04", "date": "2026-12-03", "area": "market",
+      "lesson": "Stock-specific dispersion dominates: the equal-weight market moves about 1% a day while the 8 biggest daily gainers average +7% to +14% and losers -4% to -11%. The scanner touches 0-3 of the 8 each day and mostly with BUY referrals, including on the day's biggest losers.",
+      "evidence": "Nine sessions 2026-11-19 to 2026-12-02 (liquid top-500 by traded value).",
+      "action": "Size of move is predictable, direction is not (earlier audit); no direction rule added. Candidate generation redesign stays in the roadmap."
+    },
+    {
+      "id": "L-2026-12-03-05", "date": "2026-12-03", "area": "selection_engine",
+      "lesson": "The engine's live SHORT trades are flat after costs, as its 5-minute historical backtest predicted.",
+      "evidence": "5 live engine closes net -31; backtest 53 days net +0.05% per trade (t 0.4).",
+      "action": "Kept at 2 picks; stop rule on 2026-12-31 in the experiment registry."
+    },
+    {
+      "id": "L-2026-12-03-06", "date": "2026-12-03", "area": "orphans",
+      "lesson": "Adopted orphan positions (unknown provenance) exit by the standard rules and lost slightly overall; the adoption mechanism works but the positions were already weak.",
+      "evidence": "4 closes since adoption: net -145 (BAJAJFINSV stop -241, COALINDIA -92, SBIN +111, TATACONSUM +77).",
+      "action": "None needed; the slots are now free."
+    },
+    {
+      "id": "L-2026-12-02-07", "date": "2026-12-02", "area": "intraday",
+      "lesson": "No net edge from intraday price, volume, VWAP, opening-range, gap or market/sector-relative features in liquid names after a 0.20% round-trip cost.",
+      "evidence": "0 of about 7,000 rules validated, shuffled controls 0, best gross spread 0.07% (18.1M five-minute bars).",
+      "action": "Intraday rule search discontinued; store kept."
+    },
+    {
+      "id": "L-2026-12-02-08", "date": "2026-12-02", "area": "positional",
+      "lesson": "250-day momentum shows a stable cross-sectional edge on daily bars (point-in-time top-500): +1.58% excess per 20 sessions, non-overlapping t 2.7, n=13.",
+      "evidence": "Both halves positive; weak in falling markets; one 14-month window.",
+      "action": "Forward paper ledger running; decision 2027-04-09."
+    }
+  ]
+}

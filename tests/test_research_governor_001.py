@@ -41,3 +41,14 @@ def test_daily_check_alerts_once_per_experiment_and_never_raises(monkeypatch):
     s2 = governor.run_daily_check(date(2026, 12, 3), notify=sent.append, registry_path=reg)
     assert s1["overdue"] == ["a"] and len(sent) == 1 and s2["overdue"] == ["a"]
     assert "error" in governor.run_daily_check(registry_path=os.path.join(tmp, "missing.json"))
+
+
+def test_lessons_file_is_complete():
+    import json
+    from pathlib import Path
+    data = json.loads((Path(governor.REGISTRY_PATH).parent / "lessons.json").read_text(encoding="utf-8"))
+    ids = [x["id"] for x in data["lessons"]]
+    assert len(ids) == len(set(ids)) >= 8
+    for x in data["lessons"]:
+        for k in ("id", "date", "area", "lesson", "evidence", "action"):
+            assert str(x.get(k, "")).strip(), (x.get("id"), k)
