@@ -4075,6 +4075,13 @@ class OrderManager:
                             observe_equity_exit(rec, exit_price, "SESSION_EXPIRED")
                         except Exception:
                             log.warning("[OptionResearch] Carry close hook failed", exc_info=True)
+                        # Exit analytics (research-only, non-fatal): carry-expiry closes are the
+                        # winners and were never recorded here, which biased every loss-cause metric.
+                        try:
+                            from learning_system.exit_analytics import record_exit
+                            record_exit(rec, exit_price=exit_price, pnl=pnl, reason="SESSION_EXPIRED")
+                        except Exception:
+                            pass
                         rec._last_retry_ts = None   # clear backoff on success
                         self._closed_ids_today.add(oid)
                         self._portfolio.positions.pop(rec.symbol, None)

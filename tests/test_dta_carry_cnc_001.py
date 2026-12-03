@@ -266,3 +266,27 @@ class TestOrderRecordDefault:
             entry_price=1.0, stop_loss=0.9, target=1.2, strategy="s",
         )
         assert rec.product_type == "INTRADAY"
+
+
+class TestCarryExpiryRecordsExitAnalytics:
+    """DTA-CARRY-ANALYTICS-001: carry-expiry closes (the winners) must reach the exit analytics."""
+
+    def _expire(self, om):
+        old_placed = datetime.now() - timedelta(days=10)
+        _insert_open_order(om, product_type="INTRADAY", placed_at=old_placed)
+        with patch.object(OrderManager, "_review_carry_extension_dryrun", return_value=None):
+            return om.check_and_expire_carries(live_prices={"ANANDRATHI": 2250.0})
+
+    def test_expiry_close_is_recorded(self):
+        om = _make_om_live_with_broker(MagicMock())
+        with patch("learning_system.exit_analytics.record_exit") as rec:
+            assert self._expire(om) == 1
+        rec.assert_called_once()
+        _, kw = rec.call_args
+        assert kw["reason"] == "SESSION_EXPIRED" and kw["exit_price"] == 2250.0 and kw["pnl"] > 0
+
+    def test_a_failing_recorder_never_blocks_the_close(self):
+        om = _make_om_live_with_broker(MagicMock())
+        with patch("learning_system.exit_analytics.record_exit", side_effect=RuntimeError("disk full")):
+            assert self._expire(om) == 1
+        assert om._orders["ORD-1"].status == "closed"
