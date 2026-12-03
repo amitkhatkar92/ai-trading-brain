@@ -254,11 +254,13 @@ def t11():
 
 
 # ────────────────────────────────────────────────────────────────────────────
-# T12 — MAX_RISK_PER_TRADE_PCT unchanged at 0.25%
+# T12 — MAX_RISK_PER_TRADE_PCT is the owner-approved value (0.40% since 2026-12-03; env override honoured)
 # ────────────────────────────────────────────────────────────────────────────
 def t12():
-    _check("T12", MAX_RISK_PER_TRADE_PCT == 0.0025,
-           f"MAX_RISK_PER_TRADE_PCT = {MAX_RISK_PER_TRADE_PCT} (must remain 0.0025)")
+    import os as _os
+    _expected = float(_os.getenv("MAX_RISK_PER_TRADE_PCT", 0.004))
+    _check("T12", MAX_RISK_PER_TRADE_PCT == _expected,
+           f"MAX_RISK_PER_TRADE_PCT = {MAX_RISK_PER_TRADE_PCT} (expected {_expected})")
 
 
 # ────────────────────────────────────────────────────────────────────────────

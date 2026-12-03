@@ -161,3 +161,15 @@ def test_t07_overflow_signals_still_tagged_max_positions_cap(monkeypatch):
     }
     assert "MAX_POSITIONS_CAP" in reasons
 
+
+
+# DTA-RISK-040-001: these tests exercise cap/selection logic with fixtures sized for the former 0.25%
+# per-trade risk; pin it so they keep testing that logic rather than the live risk setting.
+import importlib as _il
+import pytest as _pt
+
+
+@_pt.fixture(autouse=True)
+def _pin_legacy_risk_pct(monkeypatch):
+    for _m in ("risk_control.capital_risk_engine", "risk_control.portfolio_allocation_ai", "risk_control.risk_manager_ai"):
+        monkeypatch.setattr(_il.import_module(_m), "MAX_RISK_PER_TRADE_PCT", 0.0025, raising=False)

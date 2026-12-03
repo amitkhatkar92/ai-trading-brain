@@ -33,7 +33,13 @@ ACTIVE_BROKER = os.getenv("ACTIVE_BROKER", "zerodha")   # zerodha | dhan | angel
 # RISK PARAMETERS
 # ─────────────────────────────────────────────
 TOTAL_CAPITAL            = float(os.getenv("TOTAL_CAPITAL", 10_000_000))  # INR — ₹1Cr paper trading (increased from ₹10L for strategy validation coverage)
-MAX_RISK_PER_TRADE_PCT   = 0.0025    # 0.25% of capital per trade (calibrated OPS-02 2026-06-16; was 0.01)
+MAX_RISK_PER_TRADE_PCT   = float(os.getenv("MAX_RISK_PER_TRADE_PCT", 0.004))
+# 0.40% of capital per trade (was 0.25%, OPS-02; 0.01 before that). Raised 2026-12-03 on the owner's
+# instruction: the capital is learning capital and losses are refilled, and a Rs 24 round-trip charge
+# on a ~Rs 4.9k position (0.49%) distorts what the research measures. At 0.40% a normal 3%-stop
+# position reaches the unchanged 15%-of-capital per-trade cap (about Rs 7.3k, cost drag about 0.33%).
+# Every other limit is unchanged: 15% per-trade cap, 5 positions, 2% daily loss halt, 10% drawdown halt.
+# Roll back without a code change by setting MAX_RISK_PER_TRADE_PCT=0.0025 in .env and restarting.
 MAX_PORTFOLIO_RISK_PCT   = 0.08      # 8% total portfolio risk (INCREASED 5→8 to unlock execution)
 MAX_DRAWDOWN_PCT         = 0.10      # 10% drawdown → halt trading
 MIN_CONFIDENCE_SCORE     = 6.8       # Minimum Decision AI score to execute (INCREASED 6.2→6.8 to filter weak trades)
