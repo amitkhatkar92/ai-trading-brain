@@ -173,6 +173,7 @@ SCHEDULE = {
     "selection_engine_exit":  "14:00",   # time exit for the engine's intraday positions (evidenced exit window)
     "selection_engine_score": "16:55",   # score yesterday's picks vs the real session (after the 16:47 OHLCV refresh)
     "intraday_5m_topup":      "17:25",   # DTA-INTRADAY-RESEARCH-001: append the day's 5-minute bars to the research store (after the close)
+    "options_iv_snapshot":    "16:20",   # DTA-OPTIONS-IV-001: log ATM straddle / implied vol for a liquid F&O set (after the close)
 }
 
 # Continuous monitoring (Q2 — light scan interval)

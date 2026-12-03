@@ -5702,6 +5702,31 @@ class MasterOrchestrator:
         except Exception as _ph_exc:
             log.warning("[PipelineHealth] check failed (non-critical): %s", _ph_exc)
 
+    def _run_options_iv_snapshot(self) -> None:
+        """DTA-OPTIONS-IV-001: after the close, log the ATM straddle and implied vol of a liquid F&O set
+        and resolve matured snapshots. Read-only research; background thread; one chain call per 3 s
+        (about 2 minutes); never raises, never touches orders."""
+        from config import is_nse_holiday
+        if datetime.now().weekday() >= 5 or is_nse_holiday():
+            return
+        import threading as _thr
+        if getattr(self, "_options_iv_running", False):
+            return
+        self._options_iv_running = True
+
+        def _job():
+            try:
+                from data_feeds import get_feed_manager as _gfm
+                from options_iv_research import logger as _iv
+                log.info("[OptionsIV] snapshot %s", _iv.run_daily_snapshot(_gfm().dhan))
+                log.info("[OptionsIV] resolve %s | %s", _iv.resolve_matured(), _iv.summary())
+            except Exception as _iv_exc:
+                log.warning("[OptionsIV] job failed (non-critical): %s", _iv_exc)
+            finally:
+                self._options_iv_running = False
+
+        _thr.Thread(target=_job, daemon=True, name="OptionsIVSnapshot").start()
+
     def _run_intraday_topup(self) -> None:
         """DTA-INTRADAY-RESEARCH-001: after the close, append new 5-minute bars to the isolated
         research store (data/intraday_5m.db). Background thread, 25-minute cap, never raises,
@@ -9540,6 +9565,7 @@ class MasterOrchestrator:
         sched_lib.every().day.at(SCHEDULE["selection_engine_exit"]).do(self._do_selection_engine_exit)
         sched_lib.every().day.at(SCHEDULE["selection_engine_score"]).do(self._run_selection_engine_daily)
         sched_lib.every().day.at(SCHEDULE["intraday_5m_topup"]).do(self._run_intraday_topup)
+        sched_lib.every().day.at(SCHEDULE["options_iv_snapshot"]).do(self._run_options_iv_snapshot)
 
         # ── Fix 1: Intraday candidate TTL refresh — 11:30 and 13:30 IST ──────
         # Re-validates expired prepared candidates against live LTPs.

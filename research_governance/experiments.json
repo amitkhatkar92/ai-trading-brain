@@ -199,6 +199,21 @@
       "status": "FORWARD_TEST"
     },
     {
+      "id": "options_iv_vs_realized",
+      "module": "options_iv_research/",
+      "objective": "Test whether options under-price the size of move that is predictable, so that a long ATM straddle (profits from size, not direction) has positive expectancy, in particular when IV/RV20 <= 0.9 and the name's ATR rank >= 0.7.",
+      "baseline": "Zero expectancy: a straddle priced fairly returns the premium on average (realised over straddle = 1, return on premium <= 0 after costs).",
+      "started": "2026-12-03",
+      "observations": "Dhan serves real single-stock and index chains with implied vol, bid/ask and open interest, stable after the close (probe 2026-12-03: RELIANCE 24% IV, straddle 5.1% of spot, 26 DTE). Ledger logs 40 liquid F&O underlyings daily at 16:20; first resolutions arrive at the first expiry about 2027-01-05.",
+      "validation_period": "Primary sample: one snapshot per symbol and expiry with 20-30 DTE. Needs 40 H1 cases and 120 overall, about 5-6 monthly expiry cycles.",
+      "success_criteria": "H1 (IV/RV20 <= 0.9 and ATR rank >= 0.7): n >= 40, mean return on premium >= +10% after ask-side entry and 1% exit charges, expiry-clustered t >= 2.",
+      "failure_criteria": "n >= 120 overall and both the overall and H1 means <= 0.",
+      "decision_date": "2027-06-01",
+      "decision": "CONTINUE",
+      "next_action": "Interim look 2027-03-01 (no decision unless the failure rule is already met). On PROMOTE_CANDIDATE: paper-trade one straddle per signal through the options execution path with defined-risk sizing inside existing limits; on FAIL: discontinue.",
+      "status": "COLLECTING"
+    },
+    {
       "id": "ars_hypothesis_cluster",
       "module": "autonomous_research/ (ARS scheduler, 9 agents)",
       "objective": "Generate and validate research hypotheses automatically.",
