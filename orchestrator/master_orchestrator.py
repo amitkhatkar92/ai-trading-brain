@@ -31,7 +31,7 @@ import threading
 from datetime import date, datetime, timezone
 from typing import List, Optional, Set, Dict, Tuple, Any
 
-from config import SCHEDULE, MAX_DRAWDOWN_PCT, TOTAL_CAPITAL
+from config import SCHEDULE, MAX_DRAWDOWN_PCT, DRAWDOWN_HALT_PCT, TOTAL_CAPITAL
 from models import MarketSnapshot, TradeSignal, Portfolio
 from utils  import get_logger
 from utils.kill_switch import is_trading_enabled, get_kill_switch_status
@@ -630,7 +630,7 @@ class MasterOrchestrator:
     def _on_drawdown_alert(self, event):
         pct = event.payload.get("drawdown_pct", 0) * 100
         log.warning("[EDA] DRAWDOWN_ALERT: %.1f%% drawdown reported.", pct)
-        if pct >= MAX_DRAWDOWN_PCT * 100:
+        if pct >= DRAWDOWN_HALT_PCT * 100:
             self._halt = True
             self.order_manager.close_all_positions()
             # Mark session dirty — a real drawdown halt is a structural event
@@ -4985,7 +4985,7 @@ class MasterOrchestrator:
                      "open_positions": len(portfolio.positions)},
         ))
 
-        if portfolio.drawdown_pct >= MAX_DRAWDOWN_PCT:
+        if portfolio.drawdown_pct >= DRAWDOWN_HALT_PCT:
             log.critical(
                 "⚠ Max drawdown %.1f%% hit — HALTING trading.",
                 portfolio.drawdown_pct * 100

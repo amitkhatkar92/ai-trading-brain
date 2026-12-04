@@ -36,6 +36,7 @@ from models import TradeSignal, Portfolio, MarketSnapshot
 from utils  import get_logger
 from config import DD_REDUCE_PCT, DD_PAUSE_PCT, DD_REDUCE_FACTOR
 from config import MAX_POSITIONS as _CFG_MAX_POSITIONS
+from config import RISK_SCALE as _RISK_SCALE   # DTA-RISK-BASE-001: <= 1, tightens only; 1.0 unless RISK_BASE_CAPITAL is set
 
 _STATE_FILE = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -45,8 +46,8 @@ _STATE_FILE = os.path.join(
 log = get_logger(__name__)
 
 # ── Hard-coded thresholds (tune per risk appetite) ────────────────────────
-MAX_DAILY_LOSS_PCT       = 2.0    # % of total capital
-MAX_PORTFOLIO_RISK_PCT   = 5.0    # total risk-at-stake as % of capital
+MAX_DAILY_LOSS_PCT       = 2.0 * _RISK_SCALE    # % of total capital (Rs 1,000 at Rs 50k; held in rupees if capital is added)
+MAX_PORTFOLIO_RISK_PCT   = 5.0 * _RISK_SCALE    # total risk-at-stake as % of capital
 # DTA-POSITION-CAP-CONSISTENCY-001: was a bare hardcoded 8, independent of
 # config.MAX_POSITIONS (the real, capital-tier-scaled budget CapitalRiskEngine
 # sizes against). Confirmed via forensic audit (2026-09-22): with

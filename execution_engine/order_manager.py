@@ -241,7 +241,7 @@ _DUP_GUARD_LTP_CONF_TICKS   =   2  # minimum consecutive fresh ticks for full R 
 # being updated in lockstep. Derived with a fixed +5 safety margin so today's
 # value (15) is unchanged for the current ₹1Cr/MAX_POSITIONS=8 tier.
 MAX_OPEN_POSITIONS = max(15, _cfg.MAX_POSITIONS + 5)   # maximum concurrent positions
-MAX_CAPITAL_PER_TRADE_PCT = 15.0  # max % of capital per single trade
+MAX_CAPITAL_PER_TRADE_PCT = 15.0 * _cfg.RISK_SCALE  # max % of capital per single trade (rupee-parity when capital is added)
 
 # Entry anchoring: a signal's price is whatever the scanner last saw, so by the
 # time it executes the market can have moved. Stops and targets are measured

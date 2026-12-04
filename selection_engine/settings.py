@@ -10,6 +10,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+try:
+    from config import RISK_SCALE as _RISK_SCALE
+except Exception:          # settings must stay importable without the full config
+    _RISK_SCALE = 1.0
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT / "data" / "selection_engine"
 DB_PATH = ROOT / "data" / "market_behavior.db"
@@ -62,7 +67,7 @@ TARGET_RR = 2.2               # above StrategyLab's min_rr (2.0) so rounding of 
 CONFIDENCE_BASE = 6.8         # RiskManagerAI/DecisionEngine minimum; the pick is already evidence-gated
 CONFIDENCE_MAX = 7.8
 ENGINE_BUDGET_SHARE = 0.20    # per-position slice of deployable capital: five lane slots
-ENGINE_RISK_PCT = 0.005       # max loss at the stop per position, % of total capital (2x the standard 0.25%)
+ENGINE_RISK_PCT = 0.005 * _RISK_SCALE   # max loss at the stop per position, % of total capital (2x the standard 0.25%); rupee-parity if capital is added
 
 # ── scanner gate on the signals the scanner already produces ────────────────
 # The thresholds came from 666 real BUY candidates (bottom 30% by direction rank lost 0.93% more,

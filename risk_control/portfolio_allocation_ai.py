@@ -16,7 +16,7 @@ from typing import List
 
 from models.market_data  import MarketSnapshot, RegimeLabel, VolatilityLevel
 from models.trade_signal import TradeSignal, SignalType
-from config import TOTAL_CAPITAL, MAX_RISK_PER_TRADE_PCT, ALLOCATION
+from config import TOTAL_CAPITAL, MAX_RISK_PER_TRADE_PCT, ALLOCATION, RISK_SCALE
 from utils import get_logger, risk_per_trade
 from learning_system.strategy_performance_tracker import get_performance_tracker
 
@@ -26,11 +26,11 @@ log = get_logger(__name__)
 # Must stay in sync with MAX_CAPITAL_PER_TRADE_PCT in execution_engine/order_manager.py
 # (15.0%).  Enforcing it here — one layer earlier — means the OrderManager guard
 # only ever fires as a true last-resort safety net, never as a normal reject path.
-_MAX_SINGLE_TRADE_FRACTION = 0.15
+_MAX_SINGLE_TRADE_FRACTION = 0.15 * RISK_SCALE
 
 # Maximum cumulative notional for any single symbol across ALL open positions.
 # Prevents doubling up on one stock from exceeding 15% of total capital.
-_MAX_SYMBOL_NOTIONAL_FRACTION = 0.15
+_MAX_SYMBOL_NOTIONAL_FRACTION = 0.15 * RISK_SCALE
 
 # Sector → cap-category mapping (simplified)
 LARGE_CAP_SYMBOLS = {"RELIANCE", "HDFCBANK", "ICICIBANK", "INFY", "TCS",

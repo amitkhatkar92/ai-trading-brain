@@ -33,15 +33,23 @@ ACTIVE_BROKER = os.getenv("ACTIVE_BROKER", "zerodha")   # zerodha | dhan | angel
 # RISK PARAMETERS
 # ─────────────────────────────────────────────
 TOTAL_CAPITAL            = float(os.getenv("TOTAL_CAPITAL", 10_000_000))  # INR — ₹1Cr paper trading (increased from ₹10L for strategy validation coverage)
-MAX_RISK_PER_TRADE_PCT   = float(os.getenv("MAX_RISK_PER_TRADE_PCT", 0.004))
+# DTA-RISK-BASE-001 (2026-12-04, approved plan): when capital is added for breadth, rupee risk must not
+# grow with it until the scale-up gate is met. RISK_BASE_CAPITAL is the capital that the risk limits were
+# set for; every percentage-of-capital risk limit is multiplied by min(1, RISK_BASE_CAPITAL / TOTAL_CAPITAL),
+# so Rs 1 lakh with RISK_BASE_CAPITAL=50000 risks exactly what Rs 50k risks today. Default 0 = disabled
+# (scale 1, no behaviour change). Raising RISK_BASE_CAPITAL later is the explicit scale-up decision.
+RISK_BASE_CAPITAL        = float(os.getenv("RISK_BASE_CAPITAL", 0))
+RISK_SCALE               = min(1.0, RISK_BASE_CAPITAL / TOTAL_CAPITAL) if RISK_BASE_CAPITAL > 0 and TOTAL_CAPITAL > 0 else 1.0
+MAX_RISK_PER_TRADE_PCT   = float(os.getenv("MAX_RISK_PER_TRADE_PCT", 0.004 * RISK_SCALE))
 # 0.40% of capital per trade (was 0.25%, OPS-02; 0.01 before that). Raised 2026-12-03 on the owner's
 # instruction: the capital is learning capital and losses are refilled, and a Rs 24 round-trip charge
 # on a ~Rs 4.9k position (0.49%) distorts what the research measures. At 0.40% a normal 3%-stop
 # position reaches the unchanged 15%-of-capital per-trade cap (about Rs 7.3k, cost drag about 0.33%).
 # Every other limit is unchanged: 15% per-trade cap, 5 positions, 2% daily loss halt, 10% drawdown halt.
 # Roll back without a code change by setting MAX_RISK_PER_TRADE_PCT=0.0025 in .env and restarting.
-MAX_PORTFOLIO_RISK_PCT   = 0.08      # 8% total portfolio risk (INCREASED 5→8 to unlock execution)
-MAX_DRAWDOWN_PCT         = 0.10      # 10% drawdown → halt trading
+MAX_PORTFOLIO_RISK_PCT   = 0.08 * RISK_SCALE   # 8% total portfolio risk (INCREASED 5→8 to unlock execution)
+MAX_DRAWDOWN_PCT         = 0.10      # StressTestAI worst-loss threshold (a per-trade scenario limit, not the halt)
+DRAWDOWN_HALT_PCT        = 0.10 * RISK_SCALE   # account drawdown that halts trading (10% of base capital in rupees)
 MIN_CONFIDENCE_SCORE     = 6.8       # Minimum Decision AI score to execute (INCREASED 6.2→6.8 to filter weak trades)
 
 # ── Pilot / capital-tier position limit ───────────────────────────────────────
@@ -95,8 +103,8 @@ VOLATILITY_GUARD_ATR_PCT = 4.0       # skip signal if ATR% of price exceeds this
 # ─────────────────────────────────────────────
 # CAPITAL PROTECTION GOVERNOR
 # ─────────────────────────────────────────────
-DD_REDUCE_PCT            = 2.0       # daily loss %  → scale position to DD_REDUCE_FACTOR
-DD_PAUSE_PCT             = 4.0       # daily loss %  → pause trading entirely
+DD_REDUCE_PCT            = 2.0 * RISK_SCALE   # daily loss %  → scale position to DD_REDUCE_FACTOR
+DD_PAUSE_PCT             = 4.0 * RISK_SCALE   # daily loss %  → pause trading entirely
 DD_REDUCE_FACTOR         = 0.5       # position size multiplier in reduce tier
 
 # ─────────────────────────────────────────────
