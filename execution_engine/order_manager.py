@@ -254,6 +254,13 @@ ENTRY_ANCHOR_BAD_QUOTE_PCT = 25.0  # a live price this far from the signal is a 
 ENTRY_ANCHOR_NOISE_PCT     = 0.05  # moves below this are not worth re-anchoring
 MAX_TOTAL_OPEN_EXPOSURE_PCT = 85.0  # max % of total capital in open positions (INCREASED 65→85)
 
+# DTA-PLAN-GUARDRAILS-001 (2026-12-04, approved 13-week plan). Rupee-denominated so they hold when
+# capital changes. A Rs 24 delivery charge on a ~Rs 2.4k position is 1% of the position and erases any
+# edge we have measured; and both lanes together (carry book plus intraday engine) could risk 4-5% of a
+# Rs 50k account at once. Live mode only; env-overridable for rollback.
+MIN_POSITION_NOTIONAL_INR = float(os.getenv("MIN_POSITION_NOTIONAL_INR", 3500))
+MAX_TOTAL_OPEN_RISK_INR   = float(os.getenv("MAX_TOTAL_OPEN_RISK_INR", 1500))
+
 # ── Late-Day Entry Control (institutional time-based rules) ────────────────
 # Before 13:30          → normal (min score 6.5 enforced by DecisionEngine)
 # 13:30 – 14:30         → higher-conviction required (min score 7.0)
@@ -636,6 +643,29 @@ class OrderManager:
         self.last_rejection_reason = reason
         self.last_rejection_detail = detail
         return None
+
+    def _open_risk_inr(self) -> float:
+        """Rupees lost if every open, filled position hit its current stop. A stop already beyond
+        entry (trailed into profit) contributes 0. Orders without a usable stop count at their
+        full notional x 3% so an unprotected position cannot make the total look smaller."""
+        total = 0.0
+        try:
+            for rec in list(self._orders.values()):
+                if getattr(rec, "status", "") != "open" or getattr(rec, "fill_status", "") not in ("FILLED", "PARTIALLY_FILLED"):
+                    continue
+                px = float(getattr(rec, "actual_fill_price", 0) or 0) or float(getattr(rec, "entry_price", 0) or 0)
+                qty = int(getattr(rec, "quantity", 0) or 0)
+                stop = float(getattr(rec, "stop_loss", 0) or 0)
+                if px <= 0 or qty <= 0:
+                    continue
+                if stop <= 0:
+                    total += px * qty * 0.03
+                    continue
+                per = (px - stop) if getattr(rec, "direction", "BUY") == "BUY" else (stop - px)
+                total += max(0.0, per) * qty
+        except Exception:
+            log.debug("[OrderManager] _open_risk_inr failed", exc_info=True)
+        return total
 
     def _check_available_funds(self, symbol: str, direction: str, qty: int, price: float) -> Optional[str]:
         """DTA-EQUITY-MARGIN-PREFLIGHT-001: pre-flight real-funds check,
@@ -1043,6 +1073,21 @@ class OrderManager:
                 exposure_pct, MAX_TOTAL_OPEN_EXPOSURE_PCT
             )
             return self._reject("TOTAL_OPEN_EXPOSURE_EXCEEDED")
+
+        # ── DTA-PLAN-GUARDRAILS-001: minimum position size and total open-risk cap (live only) ──
+        if not self._paper_mode:
+            if notional_capital < MIN_POSITION_NOTIONAL_INR:
+                log.info("[OrderManager] MIN-SIZE GUARD: %s notional Rs%.0f < Rs%.0f. Rejecting.",
+                         signal.symbol, notional_capital, MIN_POSITION_NOTIONAL_INR)
+                return self._reject("BELOW_MIN_POSITION_SIZE",
+                                    detail=f"notional={notional_capital:.0f} min={MIN_POSITION_NOTIONAL_INR:.0f}")
+            _new_risk = abs(signal.entry_price - signal.stop_loss) * qty
+            _open_risk = self._open_risk_inr()
+            if _open_risk + _new_risk > MAX_TOTAL_OPEN_RISK_INR:
+                log.info("[OrderManager] TOTAL-RISK GUARD: %s adds Rs%.0f to Rs%.0f open risk (cap Rs%.0f). Rejecting.",
+                         signal.symbol, _new_risk, _open_risk, MAX_TOTAL_OPEN_RISK_INR)
+                return self._reject("TOTAL_OPEN_RISK_CAP",
+                                    detail=f"open={_open_risk:.0f} new={_new_risk:.0f} cap={MAX_TOTAL_OPEN_RISK_INR:.0f}")
 
         _trade_type = getattr(decision, "trade_type", "FULL")
 

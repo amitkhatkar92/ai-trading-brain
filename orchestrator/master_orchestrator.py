@@ -1454,6 +1454,34 @@ class MasterOrchestrator:
 
                 enriched_signals = _merged
 
+                # ── DTA-PLAN-SHADOW-001 (approved plan, 2026-12-04): BUY candidates with no empirical
+                # evidence (KDA fell back to ATR-derived target/stop) move to the shadow bench instead
+                # of trading. Measured: these were 66% of KDA decisions with about zero excess return
+                # (+0.04% at 5 days) versus +0.70% for evidence-backed ones. They are still logged and
+                # scored daily so the comparison continues. Rollback: ENABLE_SHADOW_NO_EVIDENCE_BUYS=false.
+                try:
+                    if os.getenv("ENABLE_SHADOW_NO_EVIDENCE_BUYS", "true").lower() == "true":
+                        from shadow_bench.bench import log_shadow as _sb_log
+                        _kept, _shadowed = [], 0
+                        for _s in enriched_signals:
+                            _fb = _kda_results.get(_s.symbol, {}).get("fallback_used")
+                            if (_fb is True and getattr(_s.direction, "value", _s.direction) == "BUY"
+                                    and getattr(_s.signal_type, "value", _s.signal_type) == "equity"):
+                                _sb_log("no_evidence_buys", _s.symbol, "BUY", getattr(_s, "entry_price", 0),
+                                        meta={"strategy": getattr(_s, "strategy_name", ""),
+                                              "kda_decision": getattr(_s, "kda_decision", None),
+                                              "evidence_state": getattr(_s, "kda_evidence_state", None),
+                                              "confidence": getattr(_s, "confidence", None)})
+                                _shadowed += 1
+                            else:
+                                _kept.append(_s)
+                        if _shadowed:
+                            log.info("[ShadowBench] %d no-evidence BUY candidate(s) routed to shadow, %d kept",
+                                     _shadowed, len(_kept))
+                        enriched_signals = _kept
+                except Exception as _sb_exc:
+                    log.debug("[ShadowBench] routing skipped: %s", _sb_exc)
+
                 try:
                     from audit.dta041_pit_discovery_evidence import get_pit_discovery_evidence_recorder
                     get_pit_discovery_evidence_recorder().record_kda_results(signals, _kda_results)
@@ -8043,6 +8071,13 @@ class MasterOrchestrator:
             _exp_check(notify=lambda m: _exp_ntf().send_alert("🧪 <b>[ExperimentGovernor]</b> " + m))
             from research_governance.scorecard import record_scorecard as _sc_rec
             _sc_rec()
+            from research_governance.sleeves import record_daily as _sleeve_rec
+            _sleeve_rec()
+            from shadow_bench.bench import run_daily as _sb_run
+            _sb = _sb_run()
+            if _sb.get("components"):
+                log.info("[ShadowBench] %s", {k: (v.get("resolved"), v.get("mean_excess_pct"), v.get("verdict"))
+                                              for k, v in _sb["components"].items()})
         except Exception as _exp_exc:
             log.debug("[ExperimentGovernor] error (non-critical): %s", _exp_exc)
 

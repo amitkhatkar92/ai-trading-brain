@@ -50,7 +50,8 @@ def _journal_rows(path: str = JOURNAL_PATH) -> List[Dict]:
                     continue
                 seen.add(key)
                 rows.append({"trading_date": day, "pnl": float(r["pnl"]), "reason": r.get("reason") or "",
-                             "strategy": r.get("strategy") or "", "symbol": r.get("symbol") or ""})
+                             "strategy": r.get("strategy") or "", "symbol": r.get("symbol") or "",
+                             "direction": r.get("direction") or ""})
     except OSError:
         return []
     return rows

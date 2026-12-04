@@ -150,7 +150,7 @@
       "failure_criteria": "Significantly negative.",
       "decision_date": "2026-12-02",
       "decision": "DISCONTINUE",
-      "next_action": "Replaced by selection_engine. Remove the V3 BUY feed from the scanner when scanner changes are authorised.",
+      "next_action": "Already inert: the orchestrator calls the Selection Engine bridge in its place since 2026-11-27, and opportunity_engine/v3_live_bridge.py is no longer called. Module retained as code (shadow comparison via the engine scorecard).",
       "status": "DISCONTINUE_PENDING_CODE"
     },
     {
@@ -212,6 +212,21 @@
       "decision": "CONTINUE",
       "next_action": "Interim look 2027-03-01 (no decision unless the failure rule is already met). On PROMOTE_CANDIDATE: paper-trade one straddle per signal through the options execution path with defined-risk sizing inside existing limits; on FAIL: discontinue.",
       "status": "COLLECTING"
+    },
+    {
+      "id": "no_evidence_buys_shadow",
+      "module": "shadow_bench/ (orchestrator routing after the KDA merge)",
+      "objective": "Stop trading BUY candidates for which KDA has no empirical evidence (ATR-fallback target and stop) and measure them on a shadow bench against the live book.",
+      "baseline": "Evidence-backed KDA BUYs: +0.70% 5-day excess (t 3.2); ATR-fallback BUYs +0.04% (66% of KDA decisions).",
+      "started": "2026-12-04",
+      "observations": "Routing live from the 2026-12-04 deploy; every routed candidate is logged to data/shadow_bench/no_evidence_buys.jsonl and scored daily (next-open entry, 5-session hold, excess over the liquid universe).",
+      "validation_period": "30 resolved rows minimum, then day-clustered t; about 4 weeks.",
+      "success_criteria": "Shadow verdict NO_DIFFERENCE or UNDERPERFORMS after 30+ resolved rows (stopping them was right).",
+      "failure_criteria": "BEATS_UNIVERSE (day t >= 2 and positive mean excess): restore them to live trading.",
+      "decision_date": "2027-02-15",
+      "decision": "CONTINUE",
+      "next_action": "Weekly shadow-versus-live line in the review; rollback is ENABLE_SHADOW_NO_EVIDENCE_BUYS=false. Interim check 2027-01-15.",
+      "status": "SHADOW"
     },
     {
       "id": "ars_hypothesis_cluster",
