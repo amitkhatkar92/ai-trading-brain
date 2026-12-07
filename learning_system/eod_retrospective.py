@@ -435,16 +435,51 @@ class EODRetrospective:
     # ─────────────────────────────────────────────────────────────────
 
     def _read_trades(self) -> List[dict]:
-        """Read today's rows from paper_trades.csv."""
-        if not os.path.exists(_TRADES_CSV):
-            return []
+        """Read today's rows from paper_trades.csv, plus today's rows from the live order journal.
+
+        In live mode orders are journaled to data/live/live_orders.jsonl, not the paper CSV, so the
+        retrospective saw no trades at all ('Open: 0', no per-strategy lines) while 4-5 were open."""
+        rows: List[dict] = []
+        if os.path.exists(_TRADES_CSV):
+            try:
+                with open(_TRADES_CSV, newline="", encoding="utf-8") as f:
+                    rows = [r for r in csv.DictReader(f)
+                            if r.get("timestamp", "").startswith(self._today)]
+            except Exception as exc:
+                log.warning("[EOD-Retro] Could not read trades CSV: %s", exc)
         try:
-            with open(_TRADES_CSV, newline="", encoding="utf-8") as f:
-                return [r for r in csv.DictReader(f)
-                        if r.get("timestamp", "").startswith(self._today)]
+            seen = {(r.get("order_id", "").strip(), r.get("event", "").strip().upper()) for r in rows}
+            live_path = os.path.join(_DATA_DIR, "live", "live_orders.jsonl")
+            if os.path.exists(live_path):
+                from datetime import timedelta as _td
+                with open(live_path, encoding="utf-8") as fh:
+                    for line in fh:
+                        try:
+                            j = json.loads(line)
+                            ts = datetime.fromisoformat(str(j["timestamp"]).replace("Z", "+00:00"))
+                        except (ValueError, KeyError):
+                            continue
+                        ist = (ts + _td(hours=5, minutes=30)) if ts.tzinfo else ts
+                        ev = str(j.get("event", "")).strip().upper()
+                        oid = str(j.get("order_id", "")).strip()
+                        if ist.strftime("%Y-%m-%d") != self._today or ev not in ("OPEN", "CLOSE", "REENTRY_OPEN"):
+                            continue
+                        if ev == "OPEN" and j.get("fill_status") not in ("FILLED", "PARTIALLY_FILLED", "PENDING"):
+                            continue
+                        if (oid, ev) in seen and ev == "CLOSE":
+                            continue
+                        seen.add((oid, ev))
+                        rows.append({
+                            "timestamp": ist.strftime("%Y-%m-%d %H:%M:%S"), "order_id": oid, "event": ev,
+                            "symbol": j.get("symbol", ""), "direction": j.get("direction", ""),
+                            "quantity": j.get("quantity", ""), "entry_price": j.get("entry_price", ""),
+                            "stop_loss": j.get("stop_loss", ""), "target": j.get("target_price", ""),
+                            "strategy": j.get("strategy", ""), "pnl": j.get("pnl", 0.0) or 0.0,
+                            "reason": j.get("reason", ""), "exit_price": j.get("exit_price", ""),
+                        })
         except Exception as exc:
-            log.warning("[EOD-Retro] Could not read trades CSV: %s", exc)
-            return []
+            log.debug("[EOD-Retro] live journal read skipped: %s", exc)
+        return rows
 
     def _read_odm_state(self) -> dict:
         if not os.path.exists(_ODM_STATE):

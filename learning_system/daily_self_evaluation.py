@@ -220,6 +220,10 @@ class SelfEvalResult:
     sample_confidence:   str  = ""  # Exploratory / Low-sample / Full
     # Governance compliance dimension (Phase 2): 0=violations detected, 10=clean
     governance_compliance: float = 0.0
+    # Research-integrity audit fields (set by evaluate() on days with trades; defaults keep zero-trade
+    # days serialisable -- their history write used to fail with an AttributeError).
+    strategy_mutation_blocked: bool = False
+    research_integrity_note:   str  = ""
 
     def to_dict(self) -> dict:
         return {
@@ -1107,7 +1111,10 @@ class DailyAISelfEvaluator:
     # ── History persistence + weekly stats ───────────────────────────
 
     def _append_history(self, result: SelfEvalResult) -> None:
-        """Append today's result to history JSON (max _HISTORY_MAX records)."""
+        """Append today's result to history JSON (max _HISTORY_MAX records).
+        Zero-trade days are not recorded: a 0.0 score for 'nothing to evaluate' would drag the 7-day average."""
+        if not getattr(result, "total_trades", 0):
+            return
         try:
             history: list = []
             if os.path.exists(_HISTORY_PATH):
