@@ -62,8 +62,21 @@ def _stock(gap_pct=None, gap_day_open=None, ltp=510.0, volume_ratio=1.0, **overr
 
 
 @pytest.fixture()
-def scanner() -> EquityScannerAI:
+def scanner(monkeypatch) -> EquityScannerAI:
+    # The live signal is retired by default (DTA-GAP-RETIRE-001); these tests exercise the setup itself.
+    monkeypatch.setenv("ENABLE_GAP_CONTINUATION", "true")
     return EquityScannerAI()
+
+
+def test_gap_signal_is_retired_by_default_and_logged_to_the_shadow_bench(monkeypatch):
+    monkeypatch.delenv("ENABLE_GAP_CONTINUATION", raising=False)
+    logged = []
+    import shadow_bench.bench as bench
+    monkeypatch.setattr(bench, "log_shadow", lambda *a, **k: logged.append(a) or True)
+    stock = _stock(gap_pct=3.0, gap_day_open=500.0, ltp=510.0, volume_ratio=GAP_CONTINUATION_MIN_VOLUME + 0.5)
+    sig, reason = EquityScannerAI()._identify_setup(stock, _snapshot())
+    assert not (sig is not None and sig.strategy_name == "Gap_Continuation")
+    assert logged and logged[0][0] == "gap_continuation" and logged[0][2] == "BUY"
 
 
 def test_t01_no_gap_data_falls_through_unchanged(scanner):

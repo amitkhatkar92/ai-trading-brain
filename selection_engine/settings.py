@@ -56,6 +56,8 @@ ALLOC_ACTIVATE_T = 1.5        # full allocation (FINAL_N picks)
 ALLOC_PROBATION_T = 0.8       # probation: PROBATION_N picks while evidence builds
 PROBATION_N = 2
 ALLOC_DEACTIVATE_MEAN = 0.0
+LIVE_GUARD_MIN_TRADES = 30    # closed live SHORT trades in the window before real money can override the scorecard
+LIVE_GUARD_DAYS = 30          # window (calendar days); also the cool-off: no trades while paused empties it
 
 # ── order construction ──────────────────────────────────────────────────────
 # The real exit is the 14:00 time exit; the stop is a disaster stop. It is capped at 5% because

@@ -50,6 +50,34 @@ def enabled() -> bool:
     return os.getenv("ENABLE_MOMENTUM_SLEEVE", "true").lower() == "true"
 
 
+# Pre-registered failure rule (research_governance/experiments.json, momentum_sleeve_live): after this many
+# closed sleeve trades, a mean net result at or below -1% of the notional per trade stops NEW entries.
+FAIL_MIN_TRADES = 10
+FAIL_MEAN_PCT_OF_NOTIONAL = -1.0
+
+
+def closed_sleeve_pnls(rows: Optional[List[Dict[str, Any]]] = None) -> List[float]:
+    try:
+        if rows is None:
+            from research_governance import scorecard as _rg
+            rows = _rg._journal_rows()
+        return [float(r["pnl"]) for r in sorted(rows, key=lambda r: r["trading_date"]) if r.get("strategy") == STRATEGY_NAME]
+    except Exception:
+        return []
+
+
+def paused_by_evidence(rows: Optional[List[Dict[str, Any]]] = None) -> bool:
+    """True once the sleeve's own closed trades meet the pre-registered failure rule. Open positions keep
+    running to their normal exit; only new entries stop. Resume by clearing the trades from the journal view
+    or setting MOMENTUM_IGNORE_FAIL_RULE=true after an owner review."""
+    if os.getenv("MOMENTUM_IGNORE_FAIL_RULE", "false").lower() == "true":
+        return False
+    pnls = closed_sleeve_pnls(rows)
+    if len(pnls) < FAIL_MIN_TRADES:
+        return False
+    return (sum(pnls) / len(pnls)) / NOTIONAL_INR * 100.0 <= FAIL_MEAN_PCT_OF_NOTIONAL
+
+
 def is_sleeve(obj: Any) -> bool:
     """True for a signal flagged positional_sleeve or any order/signal carrying the strategy name."""
     return bool(getattr(obj, "positional_sleeve", False)) or getattr(obj, "strategy_name", getattr(obj, "strategy", "")) == STRATEGY_NAME
@@ -137,6 +165,9 @@ def run_momentum_sleeve_bridge(order_manager: Any = None, now: Optional[datetime
     """Signals for the sleeve's free slots, once per trading day inside the entry window. Never raises."""
     try:
         if not enabled():
+            return []
+        if paused_by_evidence():
+            log.warning("[MomentumSleeve] paused: closed sleeve trades meet the pre-registered failure rule.")
             return []
         now = now or datetime.now()
         if not (ENTRY_NOT_BEFORE <= (now.hour, now.minute) <= ENTRY_NOT_AFTER):

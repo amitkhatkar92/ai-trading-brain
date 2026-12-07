@@ -8102,6 +8102,8 @@ class MasterOrchestrator:
             _sc_rec()
             from research_governance.sleeves import record_daily as _sleeve_rec
             _sleeve_rec()
+            from research_governance.scaleup_gate import record_daily as _scaleup_rec
+            _scaleup_rec()
             from shadow_bench.bench import run_daily as _sb_run
             _sb = _sb_run()
             if _sb.get("components"):

@@ -2479,7 +2479,19 @@ class EquityScannerAI:
                         corporate_event_score         = corporate_event_score,
                         corporate_event_available     = corporate_event_available,
                     )
-                    return sig, "signal_found"
+                    # DTA-GAP-RETIRE-001: 5-minute backtest (254k symbol-days, 536 sessions, 0.20% cost) found
+                    # no edge in any variant (held gap-up long 10:00->14:00 net -0.07%, held gap-down short
+                    # -0.43%, day-clustered t down to -6). It stays as a shadow-bench component instead of
+                    # a live signal. ENABLE_GAP_CONTINUATION=true restores the live signal.
+                    if os.getenv("ENABLE_GAP_CONTINUATION", "false").lower() != "true":
+                        try:
+                            from shadow_bench.bench import log_shadow as _gap_shadow
+                            _gap_shadow("gap_continuation", stock["symbol"], gap_direction.value, ltp,
+                                        meta={"gap_pct": round(gap_pct, 2), "vol_ratio": round(vol_ratio, 2)})
+                        except Exception:
+                            pass
+                    else:
+                        return sig, "signal_found"
 
         # ── Setup 1: Breakout with volume ─────────────────────────────
         # Active in all non-bear regimes including BULL_TREND.

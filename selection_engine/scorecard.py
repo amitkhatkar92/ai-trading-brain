@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import math
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -186,16 +186,41 @@ def side_stats(records: List[Dict[str, Any]], side: str) -> Dict[str, Any]:
             "hit": float((net > 0).mean()) if n else None}
 
 
-def update_allocation(data_dir: Path = S.DATA_DIR) -> Dict[str, Any]:
-    """PAUSED (0 picks) -> PROBATION (PROBATION_N) -> ACTIVE (FINAL_N), by measured net evidence."""
+def _live_engine_short_pnls(rows: Optional[List[Dict[str, Any]]] = None, today: Optional[date] = None) -> List[float]:
+    """Net P&L of closed live engine SHORT trades in the last LIVE_GUARD_DAYS calendar days, oldest first."""
+    try:
+        if rows is None:
+            from research_governance import scorecard as _rg
+            rows = _rg._journal_rows()
+        cutoff = ((today or date.today()) - timedelta(days=S.LIVE_GUARD_DAYS)).isoformat()
+        sel = [r for r in rows if r.get("strategy") == S.STRATEGY_NAME
+               and str(r.get("direction", "")).upper() in ("SHORT", "SELL") and str(r.get("trading_date", "")) >= cutoff]
+        return [float(r["pnl"]) for r in sorted(sel, key=lambda r: r["trading_date"])]
+    except Exception:
+        return []
+
+
+def update_allocation(data_dir: Path = S.DATA_DIR, live_rows: Optional[List[Dict[str, Any]]] = None,
+                      today: Optional[date] = None) -> Dict[str, Any]:
+    """PAUSED (0 picks) -> PROBATION (PROBATION_N) -> ACTIVE (FINAL_N), by measured net evidence.
+
+    Live guard (week-13 plan, Dec 31 decision made automatic): the implementable scorecard is a
+    simulation, so real money outcomes override it. If the last LIVE_GUARD_DAYS days hold at least
+    LIVE_GUARD_MIN_TRADES closed live SHORT trades with net P&L <= 0, SHORT is PAUSED. With no new
+    trades during the pause the window empties and the simulated evidence decides again (cool-off)."""
     records = read_scorecard(data_dir)
     state = _read_json(data_dir / "allocation.json", {})
     now = datetime.now().isoformat(timespec="seconds")
+    live = _live_engine_short_pnls(live_rows, today)
     for side in SIDES:
         st = side_stats(records, side)
         prev = state.get(side, {}).get("state", "PAUSED")
         mean, t, n = st["mean_net"], st["t"], st["days"]
-        if n < S.ALLOC_MIN_DAYS or mean is None or t is None:
+        if side == "SHORT" and len(live) >= S.LIVE_GUARD_MIN_TRADES and sum(live) <= 0:
+            new, reason = "PAUSED", (f"live guard: {len(live)} closed live shorts in {S.LIVE_GUARD_DAYS} days net "
+                                     f"Rs{sum(live):.0f} (<= 0) overrides the simulated evidence")
+            st = {**st, "live_trades": len(live), "live_net": round(sum(live), 2)}
+        elif n < S.ALLOC_MIN_DAYS or mean is None or t is None:
             new, reason = "PAUSED", f"only {n} days of implementable evidence (need {S.ALLOC_MIN_DAYS})"
         elif mean > S.ALLOC_ACTIVATE_MEAN and t > S.ALLOC_ACTIVATE_T:
             new, reason = "ACTIVE", f"net {mean:.3f}% over {n} days (t={t:.2f}) clears the full-allocation bar"

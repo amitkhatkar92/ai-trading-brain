@@ -48,6 +48,36 @@
       "lesson": "250-day momentum shows a stable cross-sectional edge on daily bars (point-in-time top-500): +1.58% excess per 20 sessions, non-overlapping t 2.7, n=13.",
       "evidence": "Both halves positive; weak in falling markets; one 14-month window.",
       "action": "Forward paper ledger running; decision 2027-04-09."
+    },
+    {
+      "id": "L-2026-12-07-01", "date": "2026-12-07", "area": "positional",
+      "lesson": "A wide stop is part of the momentum edge: tighter stops lower the mean monotonically. Within the quintile the highest-momentum names did best, but with only about 13 independent formations that is direction of evidence, not a measured edge. High-ADV and low-volatility selection did worse than random.",
+      "evidence": "551 sessions, ADV >= 50 cr, net of 0.35%: no stop +1.84%, 20% +1.67%, 15% +1.29%, 12% +1.10%, 10% +0.99%, 7% +0.69%; top-2 +10.0%, ranks 3-5 +3.7%.",
+      "action": "Live sleeve uses a 12% disaster stop and the top-2 ranks; forward ledger decides."
+    },
+    {
+      "id": "L-2026-12-07-02", "date": "2026-12-07", "area": "risk gates",
+      "lesson": "Feeding a new signal source through the real agents stage by stage finds the gates that would silently drop it before any money is risked. A wide-stop positional strategy needs a risk test sized to the account, not the position; an unaffordable one-share price silently becomes zero shares.",
+      "evidence": "Momentum-sleeve probe: StressTestAI dropped a 12% stop at 16% of the position vs a 10% limit; RiskManagerAI dropped an illiquid name; a Rs 5,100 stock sized to 0 shares.",
+      "action": "Sleeve judged by account loss (<= 2% of capital), ranks liquidity-filtered, unaffordable names skipped. Probe: scripts/momentum_sleeve_pipeline_probe.py."
+    },
+    {
+      "id": "L-2026-12-07-03", "date": "2026-12-07", "area": "gaps",
+      "lesson": "Held gaps do not continue after 10:00 and gap-downs do not keep falling: every variant loses after costs, in both halves.",
+      "evidence": "254,375 symbol-days, 536 sessions, 0.20% cost: held gap-up long net -0.07% (t -1.6), held gap-down short -0.43% (t -4.1), gap-up fade -0.33% (t -2.7).",
+      "action": "Gap_Continuation live signal retired to the shadow bench (ENABLE_GAP_CONTINUATION=false)."
+    },
+    {
+      "id": "L-2026-12-07-04", "date": "2026-12-07", "area": "debate",
+      "lesson": "The five-voter debate approves almost everything (859 of 860). Raw voter accuracy looked good only because the market rose; against an always-approve baseline no voter separates winners from losers robustly (Technical +2.1% overall but only +0.17% excess over the day's mean and no separation in the second half).",
+      "evidence": "860 resolved debates, 50 decision days, 2026-09-15 to 2026-11-27.",
+      "action": "Debate-weight tuning discontinued; no Technical-vote gate. Re-test with twice the decision days."
+    },
+    {
+      "id": "L-2026-12-07-05", "date": "2026-12-07", "area": "startup",
+      "lesson": "A singleton that is constructed inside its own getter must be published before any code it triggers asks for it, or the guard recurses and is silently skipped (swallowed by a broad except).",
+      "evidence": "StrategyPerformanceTracker construction -> _check_disable -> research_integrity -> get_performance_tracker(): 'maximum recursion depth exceeded' on every startup.",
+      "action": "Tracker publishes itself at the start of _load()."
     }
   ]
 }

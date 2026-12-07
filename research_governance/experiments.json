@@ -84,14 +84,14 @@
       "objective": "Adjust debater weights by their historical accuracy.",
       "baseline": "Original weights.",
       "started": "2026-09-14",
-      "observations": "796 debates; 3 debaters ACTIVE with deltas of +0.010 to +0.013, 1 SHADOW. Four of five debaters approve about 100% of the time, DecisionEngine approved 795 of 796.",
+      "observations": "Re-measured 2026-12-07 against an always-approve baseline on 860 resolved debates (50 decision days): DecisionEngine approved 859 of 860 (rejected one); Regime and Risk voters never dissent; Sentiment no separation (-0.11%, t -0.2); Macro +0.89% (t 1.9, 82 dissents); Technical +2.10% (t 5.9) but day-clustered t 2.3, excess over the day's mean only +0.17% vs -0.39%, and no separation in the second half (+2.53% vs +2.34%). Not robust.",
       "validation_period": "Reached on sample size.",
       "success_criteria": "A debater's approvals separate winners from losers versus an always-approve baseline.",
       "failure_criteria": "No separation versus the baseline.",
       "decision_date": "2026-12-16",
-      "decision": "REDESIGN",
-      "next_action": "Accuracy was measured without a control in a rising market, so near-constant approvals look accurate. Re-measure each voter's excess return versus an always-approve baseline; keep only voters with separation (the ATR/volatility voter is the one candidate).",
-      "status": "REDESIGN"
+      "decision": "DISCONTINUE",
+      "next_action": "No voter shows robust separation, so weights are not worth tuning (active deltas are about +0.01) and a Technical-vote gate is not justified. The debate stays as a rubber stamp that rejects almost nothing; it neither helps nor hurts. Re-test the Technical voter once data/debate/vote_log.jsonl holds twice as many decision days.",
+      "status": "DISCONTINUED"
     },
     {
       "id": "trade_sliced_refiners",
@@ -159,14 +159,14 @@
       "objective": "Buy confirmed gap-ups and short gap-downs that hold into the scan.",
       "baseline": "Gap fade (daily bars: gap rank IC -0.116, t -25.6).",
       "started": "2026-10-13",
-      "observations": "2 signals in 71 days, no evidence either way.",
-      "validation_period": "Needs intraday data (collection started 2026-12-02).",
+      "observations": "5-minute backtest 2026-12-07 (254,375 symbol-days, 536 sessions, 0.20% round-trip cost): held gap-up long 10:00 to 14:00 net -0.07% (day-clustered t -1.6), to close -0.11% (t -2.6); held gap-down short 10:00 to 14:00 net -0.43% (t -4.1); fading held gap-ups net -0.33% (t -2.7); every variant negative in both halves.",
+      "validation_period": "Done: 536 sessions of 5-minute bars.",
       "success_criteria": "Intraday study shows held gaps continue after 10:00 with net return > 0.",
       "failure_criteria": "Gaps fade or net return <= 0.",
       "decision_date": "2026-12-16",
-      "decision": "CONTINUE_BRIEFLY",
-      "next_action": "Test on 5-minute history once the seed finishes; discontinue if it fades.",
-      "status": "TEST_SCHEDULED"
+      "decision": "DISCONTINUE",
+      "next_action": "Live signal retired 2026-12-07 (ENABLE_GAP_CONTINUATION defaults false; code retained). Candidates are logged to the shadow bench component 'gap_continuation' so the comparison continues at zero capital.",
+      "status": "RETIRED_TO_SHADOW"
     },
     {
       "id": "intraday_research",
@@ -212,6 +212,21 @@
       "decision": "CONTINUE",
       "next_action": "Review at the week-13 scale-up gate. Sleeve has its own capacity (2 names), risk cap (Rs 1,100) and kill switch ENABLE_MOMENTUM_SLEEVE=false.",
       "status": "LIVE_SMALL"
+    },
+    {
+      "id": "scale_up_gate",
+      "module": "research_governance/scaleup_gate.py",
+      "objective": "Decide, on pre-registered evidence, whether to add capital (Rs 50k -> Rs 100k -> Rs 200k).",
+      "baseline": "Stay at current capital.",
+      "started": "2026-12-04",
+      "observations": "Evaluated and recorded daily from the live journal (data/research_governance/scaleup_gate.jsonl). Criteria: at least 100 closed live trades and 90 days since 2026-12-04; the market both rose and fell over a 20-session stretch inside the window; net P&L after all costs > 0 with trade-level t >= 2; drawdown of cumulative realised P&L < 10% of capital; no phantom closes in the last 30 days of broker reconciliation; no sleeve above 60% of gains.",
+      "validation_period": "13 weeks from 2026-12-04.",
+      "success_criteria": "Verdict READY_FOR_OWNER_REVIEW (every criterion passes).",
+      "failure_criteria": "Any criterion failing at the decision date means capital stays; the failing criteria say what to fix.",
+      "decision_date": "2027-03-04",
+      "decision": "CONTINUE",
+      "next_action": "At the decision date read the latest scaleup_gate.jsonl line with the owner. Each capital step needs 60 more closed trades and a fresh READY. The gate only reports; it never changes a limit.",
+      "status": "AUTOMATED_GATE"
     },
     {
       "id": "options_iv_vs_realized",

@@ -418,6 +418,13 @@ class StrategyPerformanceTracker:
             log.warning("[PerfTracker] Save failed: %s", exc)
 
     def _load(self) -> None:
+        # The auto-disable freeze guard (_check_disable -> research_integrity) reads the system-wide
+        # trade count through get_performance_tracker(). During construction that singleton did not
+        # exist yet, so the guard recursed until RecursionError and was silently skipped on every
+        # startup. Publish this instance first so the guard sees the stats loaded below.
+        global _TRACKER
+        if _TRACKER is None:
+            _TRACKER = self
         if not os.path.exists(PERF_FILE):
             return
         try:
