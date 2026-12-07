@@ -67,6 +67,7 @@ except Exception:
 log = get_logger(__name__)
 
 _SELECTION_ENGINE_STRATEGY = "Selection_Engine"   # == selection_engine.settings.STRATEGY_NAME (asserted in tests)
+_MOMENTUM_STRATEGY = "Momentum_Positional"        # == positional_research.momentum_sleeve.STRATEGY_NAME (asserted in tests)
 
 
 class TradeMonitor:
@@ -557,6 +558,15 @@ class TradeMonitor:
         unrealised  = (ltp - entry) if is_long else (entry - ltp)
         r_multiple  = unrealised / risk
 
+        if getattr(order, "strategy", "") == _MOMENTUM_STRATEGY:
+            # DTA-MOMENTUM-SLEEVE-001: the tested rule is a plain 20-session hold with a wide disaster
+            # stop. Breakeven, trailing, target expansion and profit extension would change the thing
+            # being measured (and a 12% "1R" breakeven would arm after a normal pullback-free run).
+            if is_long and ltp <= sl:
+                return "close_sl"
+            if target and ltp >= target:
+                return "close_target"
+            return None
         # ── Dynamic Target Expansion (self-learning #29): extend the
         # effective target once, well before the original target, when
         # strong-trend conditions hold. Never mutates order.target (the
@@ -777,7 +787,7 @@ class TradeMonitor:
         # may simply be closed.  Genuine stop-loss hits still fire through
         # _evaluate() which is called before this method.
         _dg_stale = self._dg_stale_count.get(oid, 0)
-        if getattr(order, "strategy", "") == _SELECTION_ENGINE_STRATEGY:
+        if getattr(order, "strategy", "") in (_SELECTION_ENGINE_STRATEGY, _MOMENTUM_STRATEGY):
             # DTA-SELECTION-ENGINE-001: the engine's evidence is a fixed clock exit (entry 10:00, exit
             # 14:00, no intraday stop). TIME_STALE / EARLY_LOSS would end the hold on ordinary noise in
             # high-volatility names; the disaster stop, the target and the 14:00 time exit still apply.

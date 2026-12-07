@@ -195,8 +195,23 @@
       "failure_criteria": "Mean excess <= 0 at 60 resolved dates; otherwise one extension of 30 dates.",
       "decision_date": "2027-04-09",
       "decision": "CONTINUE",
-      "next_action": "Paper ledger runs after the close. If it passes, run a small controlled sleeve within existing capital and position limits (net of the 0.69% round trip at current position size the edge is thin, so position size must be raised by the owner before it can pay).",
+      "next_action": "Paper ledger runs after the close and is the statistical test. The live sleeve (experiment momentum_sleeve_live, started 2026-12-08) was pulled forward from the plan's Dec 18-22 date at the owner's request to measure real execution; the ledger still decides whether the effect is real.",
       "status": "FORWARD_TEST"
+    },
+    {
+      "id": "momentum_sleeve_live",
+      "module": "positional_research/momentum_sleeve.py",
+      "objective": "Trade the two highest-momentum liquid names (ADV >= Rs 50 cr) from the 250-day momentum top quintile, 20-session hold, delivery, Rs 4.5k each, to measure real fills, costs, gaps and stops with real money at a size that cannot hurt.",
+      "baseline": "The forward paper ledger's equal-weight top quintile, the shadow-bench 'momentum_ranks_next' ranks 3-5, and the liquid universe mean.",
+      "started": "2026-12-08",
+      "observations": "Historical (net of 0.35% delivery cost, entry next open, 551 sessions, ADV >= 50 cr point in time): top quintile +1.84% stop-free vs universe +0.23% (excess +1.66%, non-overlapping t 2.3, halves +1.68% / +1.65%); a 12% stop costs 0.7 points of mean (+1.10%); top-2 by momentum +10.0% but only about 13 independent formations (lottery-name risk). One market regime; weak in falling markets (MacroAnalyst blocks BUYs in a bear regime).",
+      "validation_period": "At least 10 closed sleeve trades (about 3 months at two names per month) compared with the ledger and the shadow ranks; the ledger's own 60-date test runs in parallel.",
+      "success_criteria": "After 10 closed trades: mean net return per trade > 0 and within 2 points of the ledger's equal-weight quintile over the same dates (execution is not eating the edge); no stop-out beyond 15% loss.",
+      "failure_criteria": "After 10 closed trades: mean net return <= -1% per trade, or the ledger fails at its decision date. Either pauses the sleeve (code and ranks stay).",
+      "decision_date": "2027-03-04",
+      "decision": "CONTINUE",
+      "next_action": "Review at the week-13 scale-up gate. Sleeve has its own capacity (2 names), risk cap (Rs 1,100) and kill switch ENABLE_MOMENTUM_SLEEVE=false.",
+      "status": "LIVE_SMALL"
     },
     {
       "id": "options_iv_vs_realized",

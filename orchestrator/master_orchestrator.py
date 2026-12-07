@@ -1593,21 +1593,39 @@ class MasterOrchestrator:
             if s.signal_type not in (_SigType.OPTIONS, _SigType.SPREAD)
         ]
 
+        # ── DTA-MOMENTUM-SLEEVE-001: the momentum sleeve's names join here, after KDA and StrategyLab
+        # (their own evidence is the pre-registered momentum ledger, and KDA would replace the sleeve's
+        # stop and target with short-horizon empirical ones). They run through every risk gate below.
+        try:
+            from positional_research.momentum_sleeve import run_momentum_sleeve_bridge
+            _momentum_new = run_momentum_sleeve_bridge(self.order_manager)
+            if _momentum_new:
+                log.info("[MomentumSleeve] %d signal(s) added to this cycle.", len(_momentum_new))
+                enriched_signals = list(enriched_signals) + list(_momentum_new)
+        except Exception as _mom_exc:
+            log.debug("[MomentumSleeve] skipped: %s", _mom_exc)
+
         # ── STEP 3.5: Capital Risk Engine ────────────────────────────
         # DTA-SELECTION-ENGINE-001: the selection engine's signals are ranked among
         # themselves (their own capacity lane); mixed into the equity pool they sat at
         # cap_rank 44-55 of a 15-name cutoff and were pruned before any real gate saw them.
         _engine_sigs = [s for s in enriched_signals if getattr(s, "selection_engine", False)]
-        _cre_input = [s for s in enriched_signals if not getattr(s, "selection_engine", False)]
+        _momentum_sigs = [s for s in enriched_signals if getattr(s, "positional_sleeve", False)]
+        _cre_input = [s for s in enriched_signals
+                      if not getattr(s, "selection_engine", False) and not getattr(s, "positional_sleeve", False)]
         with self.system_monitor.time_layer("CapitalRiskEngine"):
             portfolio = self.order_manager.get_portfolio()
             cre_engine_signals = (
                 self.capital_risk_engine.allocate(_engine_sigs, snapshot, portfolio)
                 if _engine_sigs else []
             )
+            cre_momentum_signals = (
+                self.capital_risk_engine.allocate(_momentum_sigs, snapshot, portfolio)
+                if _momentum_sigs else []
+            )
             cre_signals = self.capital_risk_engine.allocate(
                 _cre_input, snapshot, portfolio
-            ) + cre_engine_signals
+            ) + cre_engine_signals + cre_momentum_signals
         # DTA-CRE-DIAG-001: surface CRE's own already-computed dominant
         # rejection reason instead of leaving the diagnostic as "unknown".
         from risk_control.capital_risk_engine import (
@@ -2166,17 +2184,28 @@ class MasterOrchestrator:
                 # lane (LANE_MAX_POSITIONS) and do not use up, or wait on, the carry slots.
                 from selection_engine import settings as _se_cfg
                 _engine_dec = [t for t in _approved_decisions if getattr(t[0], "selection_engine", False)]
-                _main_dec = [t for t in _approved_decisions if not getattr(t[0], "selection_engine", False)]
+                _mom_dec = [t for t in _approved_decisions if getattr(t[0], "positional_sleeve", False)]
+                _main_dec = [t for t in _approved_decisions
+                             if not getattr(t[0], "selection_engine", False) and not getattr(t[0], "positional_sleeve", False)]
                 _open_orders = self.order_manager.get_open_orders()
                 _open_engine = sum(1 for o in _open_orders if getattr(o, "strategy", "") == _se_cfg.STRATEGY_NAME)
-                _open_now = len(_open_orders) - _open_engine
+                from positional_research import momentum_sleeve as _mom_cfg
+                _open_mom = sum(1 for o in _open_orders if getattr(o, "strategy", "") == _mom_cfg.STRATEGY_NAME)
+                _open_now = len(_open_orders) - _open_engine - _open_mom
                 _to_execute, _capped = _rank_and_split_by_position_cap(
                     _main_dec, _open_now, _exec_max_positions, _enable_late_cap,
                 )
                 _engine_exec, _engine_capped = _rank_and_split_by_position_cap(
                     _engine_dec, _open_engine, _se_cfg.LANE_MAX_POSITIONS, True,
                 )
-                _to_execute = list(_to_execute) + list(_engine_exec)
+                _mom_exec, _mom_capped = _rank_and_split_by_position_cap(
+                    _mom_dec, _open_mom, _mom_cfg.MAX_NAMES, True,
+                )
+                _to_execute = list(_to_execute) + list(_engine_exec) + list(_mom_exec)
+                for _sig, _decision, _votes in _mom_capped:
+                    cap_rejected_syms.add(_sig.symbol)
+                    log.info("[MomentumLane] %s approved (score=%.2f) but the sleeve is full (%d/%d).",
+                             _sig.symbol, _decision.confidence_score, _open_mom, _mom_cfg.MAX_NAMES)
                 for _sig, _decision, _votes in _engine_capped:
                     cap_rejected_syms.add(_sig.symbol)
                     log.info("[SelectionLane] %s approved (score=%.2f) but the engine lane is full (%d/%d).",

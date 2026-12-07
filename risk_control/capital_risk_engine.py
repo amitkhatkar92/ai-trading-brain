@@ -129,6 +129,7 @@ _STRATEGY_SHARE: Dict[str, float] = {
     "Equity_Breakout":          0.28,  # volatile-regime breakout; same profile as Breakout_Volume
     "Equity_Retest":            0.18,  # volatile-regime retest; same profile as Momentum_Retest
     "Selection_Engine":         0.20,  # DTA-SELECTION-ENGINE-001: one of five lane slots (see selection_engine/settings.py)
+    "Momentum_Positional":      0.20,  # DTA-MOMENTUM-SLEEVE-001: per-name slice; sizing is a fixed notional (see below)
 }
 _DEFAULT_SHARE = 0.10   # fallback for genuinely unknown / unmapped strategies
 
@@ -813,7 +814,11 @@ class CapitalRiskEngine:
             sig.symbol, _kda_authoritative, _k_mult, risk_amount, sl_distance,
         )
         qty_by_risk   = int(risk_amount / sl_distance)
-
+        if getattr(sig, "positional_sleeve", False):
+            # DTA-MOMENTUM-SLEEVE-001: fixed notional per name (the stop is a wide disaster stop, so a
+            # risk-based quantity would size the position to almost nothing). The budget cap still applies.
+            from positional_research import momentum_sleeve as _ms
+            qty_by_risk = _ms.target_quantity(sig.entry_price)
         # Hard cap: can't buy more than the budget allows
         qty_by_budget = int(budget / sig.entry_price)
 

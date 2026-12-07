@@ -116,6 +116,32 @@ def _append(path: str, rows: List[Dict]) -> None:
             f.write(json.dumps(r) + "\n")
 
 
+def write_latest_ranks(C: pd.DataFrame, V: pd.DataFrame, step: pd.DataFrame, out_dir: str = OUT_DIR,
+                       top_n: int = 15, min_adv_cr: float = 50.0) -> Optional[Dict]:
+    """Persist today's ranked momentum picks (highest 250-day momentum first) for the live sleeve,
+    which reads this file instead of recomputing the panel inside the trading process. Only names the
+    live LiquidityGuard can trade (20-day average value traded >= min_adv_cr crore) are listed; the
+    forward ledger above keeps the whole top-500 universe."""
+    i = len(C) - 1
+    picks, _ = picks_at(C, V, i, step)
+    if not picks:
+        return None
+    adv = (C * V).iloc[max(0, i - 19):i + 1].mean()
+    picks = [s for s in picks if float(adv[s]) / 1e7 >= min_adv_cr]
+    if not picks:
+        return None
+    mom = (C.iloc[i] / C.iloc[i - LOOKBACK] - 1)[picks].sort_values(ascending=False)
+    names = [{"symbol": str(s).replace(".NS", ""), "mom": round(float(mom[s]), 4), "close": round(float(C.iloc[i][s]), 2),
+              "adv_cr": round(float(adv[s]) / 1e7, 1)} for s in mom.index[:top_n]]
+    rec = {"as_of": str(C.index[i]), "lookback": LOOKBACK, "names": names, "quintile_size": len(picks)}
+    os.makedirs(out_dir, exist_ok=True)
+    tmp = os.path.join(out_dir, "latest_ranks.json.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(rec, f)
+    os.replace(tmp, os.path.join(out_dir, "latest_ranks.json"))
+    return rec
+
+
 def run_daily(db_path: str = DB_PATH, out_dir: str = OUT_DIR) -> Dict:
     """Record today's picks (once per date) and resolve matured ones. Never raises."""
     try:
@@ -124,6 +150,10 @@ def run_daily(db_path: str = DB_PATH, out_dir: str = OUT_DIR) -> Dict:
         if len(C) < LOOKBACK + HOLD + 5:
             return {"status": "NOT_ENOUGH_HISTORY"}
         step = _step_counter(C)
+        try:
+            write_latest_ranks(C, V, step, out_dir)
+        except Exception as exc:
+            log.warning("[MomentumBook] latest ranks not written: %s", exc)
         recs = _read_jsonl(picks_path)
         seen = {r["date"] for r in recs}
         new = []

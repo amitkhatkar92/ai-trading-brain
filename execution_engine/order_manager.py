@@ -179,6 +179,8 @@ _EXPIRY_RETRIES_PATH = os.path.join(_DATA_DIR, "expiry_retries.json")
 # is treated as a genuine orphan and given a SESSION_EXPIRED close.
 # Matching is prefix-based and case/underscore-insensitive (same as StaleCarry).
 _CARRY_DAYS_BY_TYPE: dict = {
+    # DTA-MOMENTUM-SLEEVE-001: the positional momentum sleeve holds 20 sessions (must precede "momentum")
+    "momentumpositional": 20,
     # Mean-reversion: short-duration thesis — max 3 days
     "meanreversion": 3, "reversion": 3, "range": 3, "hedging": 3,
     # Momentum / breakout: medium duration — max 5 days
@@ -260,6 +262,12 @@ MAX_TOTAL_OPEN_EXPOSURE_PCT = 85.0  # max % of total capital in open positions (
 # Rs 50k account at once. Live mode only; env-overridable for rollback.
 MIN_POSITION_NOTIONAL_INR = float(os.getenv("MIN_POSITION_NOTIONAL_INR", 3500))
 MAX_TOTAL_OPEN_RISK_INR   = float(os.getenv("MAX_TOTAL_OPEN_RISK_INR", 1500))
+# DTA-MOMENTUM-SLEEVE-001: the momentum sleeve's wide disaster stop (12%) is a different kind of risk from
+# the short-horizon book, so it has its own cap and is excluded from the one above (otherwise two sleeve
+# names would consume the whole shared cap and starve every other lane).
+MOMENTUM_STRATEGY_NAME      = "Momentum_Positional"   # == positional_research.momentum_sleeve.STRATEGY_NAME
+MOMENTUM_MAX_OPEN_RISK_INR  = float(os.getenv("MOMENTUM_MAX_OPEN_RISK_INR", 1100))
+_LIVE_RESTORE_WINDOW_MOMENTUM_DAYS = 45   # 20 trading sessions plus holidays
 
 # ── Late-Day Entry Control (institutional time-based rules) ────────────────
 # Before 13:30          → normal (min score 6.5 enforced by DecisionEngine)
@@ -644,14 +652,17 @@ class OrderManager:
         self.last_rejection_detail = detail
         return None
 
-    def _open_risk_inr(self) -> float:
+    def _open_risk_inr(self, momentum: Optional[bool] = None) -> float:
         """Rupees lost if every open, filled position hit its current stop. A stop already beyond
         entry (trailed into profit) contributes 0. Orders without a usable stop count at their
-        full notional x 3% so an unprotected position cannot make the total look smaller."""
+        full notional x 3% so an unprotected position cannot make the total look smaller.
+        momentum=None counts every position, True only the momentum sleeve's, False all others."""
         total = 0.0
         try:
             for rec in list(self._orders.values()):
                 if getattr(rec, "status", "") != "open" or getattr(rec, "fill_status", "") not in ("FILLED", "PARTIALLY_FILLED"):
+                    continue
+                if momentum is not None and (getattr(rec, "strategy", "") == MOMENTUM_STRATEGY_NAME) != momentum:
                     continue
                 px = float(getattr(rec, "actual_fill_price", 0) or 0) or float(getattr(rec, "entry_price", 0) or 0)
                 qty = int(getattr(rec, "quantity", 0) or 0)
@@ -1082,12 +1093,14 @@ class OrderManager:
                 return self._reject("BELOW_MIN_POSITION_SIZE",
                                     detail=f"notional={notional_capital:.0f} min={MIN_POSITION_NOTIONAL_INR:.0f}")
             _new_risk = abs(signal.entry_price - signal.stop_loss) * qty
-            _open_risk = self._open_risk_inr()
-            if _open_risk + _new_risk > MAX_TOTAL_OPEN_RISK_INR:
+            _is_mom = getattr(signal, "strategy_name", "") == MOMENTUM_STRATEGY_NAME
+            _open_risk = self._open_risk_inr(momentum=_is_mom)
+            _risk_cap = MOMENTUM_MAX_OPEN_RISK_INR if _is_mom else MAX_TOTAL_OPEN_RISK_INR
+            if _open_risk + _new_risk > _risk_cap:
                 log.info("[OrderManager] TOTAL-RISK GUARD: %s adds Rs%.0f to Rs%.0f open risk (cap Rs%.0f). Rejecting.",
-                         signal.symbol, _new_risk, _open_risk, MAX_TOTAL_OPEN_RISK_INR)
+                         signal.symbol, _new_risk, _open_risk, _risk_cap)
                 return self._reject("TOTAL_OPEN_RISK_CAP",
-                                    detail=f"open={_open_risk:.0f} new={_new_risk:.0f} cap={MAX_TOTAL_OPEN_RISK_INR:.0f}")
+                                    detail=f"open={_open_risk:.0f} new={_new_risk:.0f} cap={_risk_cap:.0f}")
 
         _trade_type = getattr(decision, "trade_type", "FULL")
 
@@ -5580,12 +5593,21 @@ class OrderManager:
                     if not oid:
                         continue
                     ts_str = row.get("timestamp", "")
+                    _in_std_window = True
                     try:
                         ts = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
                         if ts.tzinfo is not None:
                             ts = ts.astimezone().replace(tzinfo=None)
                         if ts < cutoff:
-                            continue
+                            _in_std_window = False
+                            # DTA-MOMENTUM-SLEEVE-001: a momentum position is held 20 sessions (about 4
+                            # calendar weeks), so its OPEN row, and any close that cancels it, must be
+                            # read from further back than the standard carry window.
+                            _long = (ts >= today - timedelta(days=_LIVE_RESTORE_WINDOW_MOMENTUM_DAYS)
+                                     and (row.get("strategy") == MOMENTUM_STRATEGY_NAME
+                                          or event in ("CLOSE", "CANCELLED", "SESSION_EXPIRED", "REJECTED")))
+                            if not _long:
+                                continue
                     except Exception:
                         pass
                     if event == "OPEN":
@@ -5601,7 +5623,8 @@ class OrderManager:
                                 pass
                     elif event in ("CLOSE", "CANCELLED", "SESSION_EXPIRED", "REJECTED"):
                         closed.add(oid)
-                        closed_rows[oid] = row  # D-003: keep for cooldown restore
+                        if _in_std_window:
+                            closed_rows[oid] = row  # D-003: keep for cooldown restore
         except Exception as exc:
             log.warning("[LiveJournal] Could not read journal at startup: %s", exc)
             return

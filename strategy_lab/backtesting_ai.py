@@ -290,7 +290,7 @@ class BacktestingAI:
             # own walk-forward evidence and allocation state machine (selection_engine/),
             # not by this module's synthetic strategy backtest; without this exemption the
             # unknown strategy name was rejected as BACKTEST_GATE_FAIL (10 of 85 V3 signals).
-            if getattr(signal, "selection_engine", False):
+            if getattr(signal, "selection_engine", False) or getattr(signal, "positional_sleeve", False):
                 approved_signals.append(signal)
                 continue
             # ── Cycle-cache hit ───────────────────────────────────────────────

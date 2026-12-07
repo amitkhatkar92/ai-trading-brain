@@ -17,10 +17,16 @@ from typing import Dict, List, Tuple
 from models.market_data  import MarketSnapshot
 from models.trade_signal import TradeSignal
 from models.agent_output import AgentOutput
-from config import MAX_DRAWDOWN_PCT
+from config import MAX_DRAWDOWN_PCT, TOTAL_CAPITAL, RISK_SCALE
 from utils import get_logger
 
 log = get_logger(__name__)
+
+# DTA-MOMENTUM-SLEEVE-001: the per-position test below compares the worst-case loss with 10% of the
+# POSITION, which is a fair bound for a 1-5% stop but fails any stop wider than about 5% however small
+# the position is. The momentum sleeve (12% disaster stop, fixed Rs 4.5k notional) is judged by what a
+# stress loss costs the ACCOUNT: it may not exceed the daily-loss halt (2% of capital, rupee-parity scaled).
+SLEEVE_MAX_STRESS_LOSS_PCT_OF_CAPITAL = 0.02 * RISK_SCALE
 
 SCENARIOS: Dict[str, Dict[str, float]] = {
     "Market Crash":       {"price_shock": -0.15, "slippage": 0.02},
@@ -41,9 +47,16 @@ class StressTestAI:
         passed: List[TradeSignal] = []
         for sig in signals:
             worst_loss, scenario = self._worst_case_loss(sig)
-            if worst_loss > MAX_DRAWDOWN_PCT:
+            if getattr(sig, "positional_sleeve", False) and TOTAL_CAPITAL > 0:
+                account_loss = worst_loss * float(sig.quantity or 0) * float(sig.entry_price) / TOTAL_CAPITAL
+                failed = account_loss > SLEEVE_MAX_STRESS_LOSS_PCT_OF_CAPITAL
+                shown = account_loss
+            else:
+                failed = worst_loss > MAX_DRAWDOWN_PCT
+                shown = worst_loss
+            if failed:
                 log.warning("[StressTestAI] ❌ %s fails '%s' — loss %.1f%%",
-                            sig.symbol, scenario, worst_loss * 100)
+                            sig.symbol, scenario, shown * 100)
             else:
                 passed.append(sig)
 

@@ -344,7 +344,8 @@ class StrategyResilienceAI:
         # Engine positions exit on the clock and their evidence is the walk-forward scorecard, so the
         # bracket profit factor is not a measure of them; survival, worst-loss and MC checks still apply.
         if (score.stability_score < _stability_thresh
-                and not getattr(score.signal, "selection_engine", False)):
+                and not getattr(score.signal, "selection_engine", False)
+                and not getattr(score.signal, "positional_sleeve", False)):
             score.approved = False
             score.rejection_reason = (
                 f"Stability {score.stability_score:.2f} < "

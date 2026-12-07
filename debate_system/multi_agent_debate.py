@@ -281,9 +281,9 @@ class MultiAgentDebate:
         # scored "sub-optimal" (modifier 0.7) everywhere.
         regime_strategy_matrix = {
             RegimeLabel.BULL_TREND:   ["Breakout_Volume", "Momentum_Retest",
-                                       "Bull_Call_Spread", "Selection_Engine"],
+                                       "Bull_Call_Spread", "Selection_Engine", "Momentum_Positional"],
             RegimeLabel.RANGE_MARKET: ["Mean_Reversion", "Iron_Condor_Range", "Momentum_Retest",
-                                       "Selection_Engine"],
+                                       "Selection_Engine", "Momentum_Positional"],
             RegimeLabel.BEAR_MARKET:  ["Hedging_Model", "Short_Straddle_IV_Spike", "Selection_Engine"],
             RegimeLabel.VOLATILE:     ["Hedging_Model", "Iron_Condor_Range", "Selection_Engine"],
         }

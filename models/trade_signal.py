@@ -162,6 +162,11 @@ class TradeSignal:
     selection_dir_rank:  Optional[float] = None   # [0, 1], high = predicted strong
     selection_mag_rank:  Optional[float] = None   # [0, 1], high = predicted large move
 
+    # DTA-MOMENTUM-SLEEVE-001: the slow cross-sectional momentum sleeve (positional_research/
+    # momentum_sleeve.py). Its signals enter after KDA, size by fixed notional, hold 20 sessions
+    # and run in their own capacity and risk lane.
+    positional_sleeve:   bool           = False
+
 
     @property
     def risk_reward_ratio(self) -> float:

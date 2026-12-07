@@ -96,6 +96,17 @@ class PortfolioAllocationAI:
             # 1 and 2 Dec 2026 and the signal vanished here.
             from selection_engine import settings as _se
             _risk_pct = _se.ENGINE_RISK_PCT
+        if getattr(sig, "positional_sleeve", False):
+            # DTA-MOMENTUM-SLEEVE-001: fixed notional per name; see momentum_sleeve.py. Still subject to
+            # the 15% per-trade and per-symbol caps below.
+            from positional_research import momentum_sleeve as _ms
+            qty = _ms.target_quantity(sig.entry_price)
+            if qty <= 0:
+                return None
+            if sig.entry_price > 0:
+                qty = min(qty, max(1, int(TOTAL_CAPITAL * _MAX_SINGLE_TRADE_FRACTION / sig.entry_price)))
+            sig.quantity = qty
+            return sig
         qty = risk_per_trade(
             capital  = TOTAL_CAPITAL,
             risk_pct = _risk_pct,

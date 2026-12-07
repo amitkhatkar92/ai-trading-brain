@@ -61,6 +61,8 @@ STRATEGY_PARAMS = {
     # DTA-SELECTION-ENGINE-001: without an entry here StrategyLab relabelled engine signals
     # to Mean_Reversion (auto-disabled) or Momentum_Retest, losing their identity.
     "Selection_Engine":       {"min_rr": 2.0, "max_loss_pct": 0.015},
+    # DTA-MOMENTUM-SLEEVE-001: same reason; the sleeve's 12% disaster stop is deliberately wide.
+    "Momentum_Positional":    {"min_rr": 2.0, "max_loss_pct": 0.12},
 }
 
 # Minimum confidence (0–10) required for equity signals in volatile regime.
