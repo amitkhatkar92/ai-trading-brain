@@ -43,7 +43,7 @@ ENTRY_NOT_AFTER = (11, 30)
 MAX_ENTRY_GAP_PCT = 8.0        # skip a name already this far from the prior close
 CONFIDENCE = 7.0               # RiskManagerAI/DecisionEngine floor is 6.5; the pick is rule-based, not scored
 SHADOW_NEXT = 3                # the next names in rank are logged to the shadow bench for comparison
-RISK_CAP_INR = float(os.getenv("MOMENTUM_MAX_OPEN_RISK_INR", 1100))   # sleeve's own open-risk cap (2 x 12% of 4.5k = 1,080)
+RISK_CAP_INR = float(os.getenv("MOMENTUM_MAX_OPEN_RISK_INR", 1200))   # sleeve's own open-risk cap (2 x 12% of up to 4.95k)
 
 
 def enabled() -> bool:

@@ -78,6 +78,18 @@
       "lesson": "A singleton that is constructed inside its own getter must be published before any code it triggers asks for it, or the guard recurses and is silently skipped (swallowed by a broad except).",
       "evidence": "StrategyPerformanceTracker construction -> _check_disable -> research_integrity -> get_performance_tracker(): 'maximum recursion depth exceeded' on every startup.",
       "action": "Tracker publishes itself at the start of _load()."
+    },
+    {
+      "id": "L-2026-12-07-06", "date": "2026-12-07", "area": "guards",
+      "lesson": "A guard written for one product can silently kill another lane. The delivery minimum rejected every intraday engine short on its first day; nothing alerted because rejections log as ordinary not-placed events.",
+      "evidence": "control_tower ct_events 2026-12-07 10:05: four 'execution.order.not_placed' with BELOW_MIN_POSITION_SIZE, notional 1.9-2.5k, while the bridge logged 5 signals.",
+      "action": "Guard now delivery-only. After adding any order gate, check the next day's not_placed reasons per lane (execution_conversion_monitor already records them)."
+    },
+    {
+      "id": "L-2026-12-07-07", "date": "2026-12-07", "area": "tooling",
+      "lesson": "Never rewrite repository files with PowerShell 5.1 Get-Content/Set-Content: it reads UTF-8 as ANSI and corrupts non-ASCII characters (899 lines in one file). Use the edit tool and check git diff --stat after any scripted change.",
+      "evidence": "order_manager.py diff jumped to 899 changed lines after a one-line replace; restored from git.",
+      "action": "Rule recorded in the running log."
     }
   ]
 }

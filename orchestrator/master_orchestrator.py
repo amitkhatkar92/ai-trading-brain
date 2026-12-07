@@ -5835,6 +5835,16 @@ class MasterOrchestrator:
                          res.get("scored"), res.get("allocation"), res.get("error"))
             except Exception as _se_exc:
                 log.warning("[SelectionEngine] daily run failed (non-critical): %s", _se_exc)
+            try:
+                # The momentum sleeve reads ranks written by the 17:25 job; refresh them here too so a
+                # deploy or a failed evening run never leaves the sleeve without ranks for the day.
+                from positional_research import momentum_book as _mb
+                _C, _V = _mb.load_panel()
+                _rec = _mb.write_latest_ranks(_C, _V, _mb._step_counter(_C))
+                log.info("[MomentumSleeve] ranks refreshed as_of=%s names=%s", (_rec or {}).get("as_of"),
+                         len((_rec or {}).get("names", [])))
+            except Exception as _mr_exc:
+                log.warning("[MomentumSleeve] rank refresh failed (non-critical): %s", _mr_exc)
             finally:
                 self._selection_engine_running = False
 

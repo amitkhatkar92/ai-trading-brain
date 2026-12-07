@@ -270,6 +270,15 @@ class DhanBroker:
         _sym = str(symbol).upper().replace(".NS", "").replace(".BO", "")
         _meta = _DSM.get(_sym)
         if not _meta:
+            # Same dynamic-map fallback OrderManager._broker_place() uses: the static map hand-covers ~90
+            # names, the live universe is ~570. Without this IRCTC (and any expanded-universe name) was
+            # entered but could never get a broker-side stop (confirmed 2026-12-07).
+            try:
+                from data_feeds import get_feed_manager
+                _meta = get_feed_manager().dhan._extra_map.get(_sym)
+            except Exception:
+                _meta = None
+        if not _meta:
             log.error(
                 "[DhanBroker] [MISSING_DHAN_MAPPING] SL order for %s blocked — "
                 "not in DHAN_SECURITY_MAP. Software SL still active via monitor.",

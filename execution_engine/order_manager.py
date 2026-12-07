@@ -266,7 +266,7 @@ MAX_TOTAL_OPEN_RISK_INR   = float(os.getenv("MAX_TOTAL_OPEN_RISK_INR", 1500))
 # the short-horizon book, so it has its own cap and is excluded from the one above (otherwise two sleeve
 # names would consume the whole shared cap and starve every other lane).
 MOMENTUM_STRATEGY_NAME      = "Momentum_Positional"   # == positional_research.momentum_sleeve.STRATEGY_NAME
-MOMENTUM_MAX_OPEN_RISK_INR  = float(os.getenv("MOMENTUM_MAX_OPEN_RISK_INR", 1100))
+MOMENTUM_MAX_OPEN_RISK_INR  = float(os.getenv("MOMENTUM_MAX_OPEN_RISK_INR", 1200))   # two names, each up to Rs 4.95k x 12%
 _LIVE_RESTORE_WINDOW_MOMENTUM_DAYS = 45   # 20 trading sessions plus holidays
 
 # ── Late-Day Entry Control (institutional time-based rules) ────────────────
@@ -1042,6 +1042,12 @@ class OrderManager:
         # ─────────────────────────────────────────────────────────────────────
 
         qty = int(signal.quantity * decision.position_size_modifier)
+        if getattr(signal, "positional_sleeve", False) and decision.position_size_modifier > 0:
+            # DTA-MOMENTUM-SLEEVE-001: the sleeve's size is a fixed notional (the evidence is for equal
+            # positions). The debate's size modifier (a geometric mean of the voters, halved on a partial
+            # approval) would push it to or below the delivery minimum, so an approved sleeve name trades
+            # at its full planned quantity.
+            qty = int(signal.quantity)
         if qty <= 0:
             log.warning("[OrderManager] Zero quantity after modifier for %s.", signal.symbol)
             return self._reject("ZERO_QUANTITY_AFTER_MODIFIER")
@@ -1087,7 +1093,12 @@ class OrderManager:
 
         # ── DTA-PLAN-GUARDRAILS-001: minimum position size and total open-risk cap (live only) ──
         if not self._paper_mode:
-            if notional_capital < MIN_POSITION_NOTIONAL_INR:
+            # The minimum applies to delivery (CNC) orders only: that is where a flat Rs 14.75 depository
+            # charge per sale is a large share of a small position. Intraday brokerage scales with the trade,
+            # and the engine sizes by rupee risk (its 2026-12-07 shorts were Rs 1.9-2.5k and all rejected here).
+            _is_delivery = self._entry_product_type(
+                signal.direction.value, intraday=bool(getattr(signal, "intraday_only", False))) == "CNC"
+            if _is_delivery and notional_capital < MIN_POSITION_NOTIONAL_INR:
                 log.info("[OrderManager] MIN-SIZE GUARD: %s notional Rs%.0f < Rs%.0f. Rejecting.",
                          signal.symbol, notional_capital, MIN_POSITION_NOTIONAL_INR)
                 return self._reject("BELOW_MIN_POSITION_SIZE",

@@ -59,3 +59,32 @@ def test_guards_are_live_only_and_run_before_price_integrity_and_funds_checks():
     block = SOURCE[guard:guard + 600]
     assert "if not self._paper_mode" in block
     assert "BELOW_MIN_POSITION_SIZE" in SOURCE and "TOTAL_OPEN_RISK_CAP" in SOURCE
+
+
+def test_minimum_size_applies_to_delivery_orders_only():
+    """2026-12-07: all four engine shorts (intraday, Rs 1.9-2.5k) were rejected by the minimum meant for delivery."""
+    guard = SOURCE[SOURCE.index("DTA-PLAN-GUARDRAILS-001: minimum position size"):]
+    guard = guard[:guard.index("_new_risk = ")]
+    assert "_is_delivery and notional_capital < MIN_POSITION_NOTIONAL_INR" in guard
+    om = OrderManager.__new__(OrderManager)
+    assert om._entry_product_type("SHORT", intraday=True) == "INTRADAY"     # engine short: exempt
+    assert om._entry_product_type("BUY", intraday=True) == "INTRADAY"
+    assert om._entry_product_type("BUY") == "CNC"                           # carry buy: minimum still applies
+
+
+def test_broker_stop_resolves_names_outside_the_static_map_through_the_live_map(monkeypatch):
+    """2026-12-07: IRCTC had no broker-side stop ('not in DHAN_SECURITY_MAP')."""
+    from types import SimpleNamespace
+    from execution_engine.brokers.dhan_broker import DhanBroker
+    import data_feeds
+    calls = {}
+    b = DhanBroker.__new__(DhanBroker)
+    b._connected = True
+    b._dhan = SimpleNamespace(place_order=lambda **kw: calls.update(kw) or {"status": "success", "data": {"orderId": "X1"}})
+    b._validate_order_response = lambda resp, sid, name: "X1"
+    live = SimpleNamespace(dhan=SimpleNamespace(_extra_map={"IRCTC": {"security_id": "13611", "segment": "NSE_EQ"}}))
+    monkeypatch.setattr(data_feeds, "get_feed_manager", lambda: live)
+    assert b.place_sl_order("IRCTC", "NSE", "SELL", 24, 426.0, 424.0, product_type="CNC") == "X1"
+    assert calls["security_id"] == "13611" and calls["product_type"] == "CNC"
+    live.dhan._extra_map = {}
+    assert b.place_sl_order("NOSUCHNAME", "NSE", "SELL", 1, 10.0, 9.9) is None   # still fails closed to the software stop
