@@ -2236,6 +2236,7 @@ class MasterOrchestrator:
                         continue
 
                     cap_rejected_syms.add(_sig.symbol)
+                    self._log_unplaced_decision(_sig, "MAX_POSITIONS_CAP_FINAL")
                     log.info(
                         "[LatePositionCap] %s approved by Debate (score=%.2f) but "
                         "capped — %d open + %d max, not enough room this cycle.",
@@ -4455,6 +4456,9 @@ class MasterOrchestrator:
         # mapping/etc) — this is an execution failure, NOT a Debate
         # rejection. Publish a distinct event and a distinct marker so
         # the caller never has to infer this from list membership.
+        # Approved but not placed (funds, caps, minimums, broker mapping): still scored against the
+        # universe on the shadow bench, so learning about decision quality never depends on capital.
+        self._log_unplaced_decision(signal, getattr(self.order_manager, "last_rejection_reason", None))
         self.bus.publish(ExecutionEvent(
             event_type=EventType.EXECUTION_FAILED,
             source_agent="OrderManager",
@@ -4475,6 +4479,18 @@ class MasterOrchestrator:
             },
         ))
         return ("EXECUTION_FAILED", decision.confidence_score)
+
+    @staticmethod
+    def _log_unplaced_decision(signal, reason) -> None:
+        """Record an approved decision that was not turned into an order. Never raises."""
+        try:
+            from shadow_bench.bench import log_shadow
+            log_shadow("approved_not_placed", signal.symbol,
+                       str(getattr(signal.direction, "value", signal.direction) or "BUY").upper(),
+                       getattr(signal, "entry_price", 0),
+                       meta={"strategy": getattr(signal, "strategy_name", ""), "reason": reason or "UNKNOWN"})
+        except Exception:
+            pass
 
     def get_last_cycle_report(self) -> dict:
         """Return the most recently captured cycle summary (for Telegram /cycle)."""
@@ -8114,6 +8130,8 @@ class MasterOrchestrator:
             _sleeve_rec()
             from research_governance.scaleup_gate import record_daily as _scaleup_rec
             _scaleup_rec()
+            from research_governance.decision_quality import record_daily as _dq_rec
+            _dq_rec()
             from shadow_bench.bench import run_daily as _sb_run
             _sb = _sb_run()
             if _sb.get("components"):
