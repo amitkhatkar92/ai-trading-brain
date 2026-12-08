@@ -2140,6 +2140,20 @@ class OrderManager:
             return True                          # unreconcilable this cycle: do not stack
         return raw in self._SL_LIVE_STATUSES
 
+    def _sl_rejected_by_circuit(self, rec: "OrderRecord") -> bool:
+        """True when this record's broker stop was rejected for being outside the exchange price band."""
+        if not rec.sl_order_id:
+            return False
+        if rec.sl_placed_date != datetime.now().date().isoformat() and not (
+                not rec.sl_placed_date and rec.placed_at and rec.placed_at.date() == datetime.now().date()):
+            return False                         # a DAY order from an earlier session: not today's rejection
+        try:
+            st = self._broker.get_order_status(rec.sl_order_id) or {}
+        except Exception:
+            return False
+        return (str(st.get("status", "")).upper() == "REJECTED"
+                and "CKT LIMIT" in str(st.get("oms_error_detail", "")).upper())
+
     def _cancel_broker_sl(self, rec: "OrderRecord") -> None:
         """Cancel this record's broker stop-loss before the system exits the position itself,
         so the pending stop cannot lock the shares the exit order needs. Best effort."""
@@ -2213,6 +2227,18 @@ class OrderManager:
             if not ltp or ltp <= rec.stop_loss:
                 continue                         # no price, or the stop is already crossed: monitor exits
             if self._broker_sl_alive(rec):
+                continue
+            # The exchange rejects a stop outside the day's price band (+/-10% for most names; RAYMOND
+            # 2026-12-08: "Rate Not Within Ckt Limit 1245.10 To 1521.70" against the sleeve's 12% stop).
+            # Retrying is pointless and the log line "restored protection" would be false; the software
+            # stop in TradeMonitor still protects the position, and tomorrow's band is tried again.
+            _blocked = self.__dict__.setdefault("_sl_circuit_blocked", set())
+            if (oid, today) in _blocked:
+                continue
+            if self._sl_rejected_by_circuit(rec):
+                _blocked.add((oid, today))
+                log.warning("[BrokerSL] %s stop %.2f is outside today's exchange price band; software stop only "
+                            "until the price is within it (retried next session).", rec.symbol, rec.stop_loss)
                 continue
             sec_id = self._broker_security_id(rec.symbol)
             existing = min((w for w in working if w["security_id"] == sec_id and w["quantity"] >= rec.quantity),

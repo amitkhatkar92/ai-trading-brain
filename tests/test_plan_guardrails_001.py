@@ -88,3 +88,28 @@ def test_broker_stop_resolves_names_outside_the_static_map_through_the_live_map(
     assert calls["security_id"] == "13611" and calls["product_type"] == "CNC"
     live.dhan._extra_map = {}
     assert b.place_sl_order("NOSUCHNAME", "NSE", "SELL", 1, 10.0, 9.9) is None   # still fails closed to the software stop
+
+
+def test_stop_rejected_for_price_band_is_not_retried_and_not_called_protection():
+    """2026-12-08 RAYMOND: the sleeve's 12% stop was outside the +/-10% band; three rejected stops were stacked."""
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    from datetime import datetime
+    om = OrderManager.__new__(OrderManager)
+    om._paper_mode = False
+    rec = _rec("RAY", qty=3, entry=1370.0, stop=1205.8)
+    rec.symbol, rec.sl_order_id = "RAYMOND", "S1"
+    rec.sl_placed_date = datetime.now().date().isoformat()
+    om._orders = {"RAY": rec}
+    broker = MagicMock()
+    broker.get_order_status.return_value = {"status": "REJECTED",
+                                            "oms_error_detail": "RMS:S1:Rate Not Within Ckt Limit 1245.10 To 1521.70"}
+    broker.get_working_stop_orders.return_value = []
+    om._broker = broker
+    om.SL_WINDOW_START, om.SL_WINDOW_END = (0, 0), (23, 59)
+    assert om._sl_rejected_by_circuit(rec) is True
+    assert om.ensure_broker_stop_losses({"RAYMOND": 1380.0}) == 0
+    assert om.ensure_broker_stop_losses({"RAYMOND": 1380.0}) == 0
+    broker.place_sl_order.assert_not_called()
+    broker.get_order_status.return_value = {"status": "REJECTED", "oms_error_detail": "insufficient margin"}
+    assert om._sl_rejected_by_circuit(rec) is False
