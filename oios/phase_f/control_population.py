@@ -219,7 +219,7 @@ def _compute_fingerprint_for_symbol(
     delivery = _get_delivery_pct(symbol, trade_date, conn)
 
     return {
-        "theme_phase":        float(scd[1] and 1.0) if scd else None,
+        "theme_phase":        (1.0 if scd[1] else 0.0) if scd else None,
         "sector_conviction":  float(scd[0]) if scd and scd[0] else None,
         "volume_ratio":       vol_ratio,
         "above_20dma":        above_20,
