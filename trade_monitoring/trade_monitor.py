@@ -154,7 +154,7 @@ class TradeMonitor:
         log.info("[TradeMonitor] Registered: %s %s qty=%d entry=%.2f",
                  order.symbol, order.direction, order.quantity, order.entry_price)
 
-    def deregister(self, order_id: str) -> None:
+    def deregister(self, order_id: str, why: str = "swap-replaced") -> None:
         """Remove a position from monitoring — called when smart-swap closes it.
         Prevents phantom SL/target monitoring on already-replaced positions."""
         if order_id in self._open_orders:
@@ -171,8 +171,20 @@ class TradeMonitor:
             self._stale_alerted.pop(order_id, None)
             self._close_failed.pop(order_id, None)  # D8-001: clean up suppression state
             self._abnormal_seen.pop(order_id, None)
-            log.info("[TradeMonitor] Deregistered (swap-replaced): %s %s",
-                     rec.symbol, order_id)
+            log.info("[TradeMonitor] Deregistered (%s): %s %s",
+                     why, rec.symbol, order_id)
+
+    def prune_closed(self) -> int:
+        """DTA-MONITOR-DEAD-RECORDS-001: drop records the OrderManager already
+        closed or cancelled. Closes made outside the monitor (selection-engine
+        time exit, carry expiry, EOD square-off) never deregistered, so dead
+        records stayed in the exposure audit and could write false analytics."""
+        dead = [oid for oid, rec in self._open_orders.items()
+                if isinstance(getattr(rec, "status", None), str)
+                and rec.status in ("closed", "cancelled")]
+        for oid in dead:
+            self.deregister(oid, why="already closed elsewhere")
+        return len(dead)
 
     def inject_order_manager(self, order_manager):
         """Inject OrderManager so monitor can close positions."""
@@ -227,6 +239,7 @@ class TradeMonitor:
         self._corrected_symbols  = set()
         _degraded = degraded_symbols or set()
 
+        self.prune_closed()
         closed_ids = []
         for oid, order in self._open_orders.items():
             # ── FEED_DEGRADED guard ────────────────────────────────────────
