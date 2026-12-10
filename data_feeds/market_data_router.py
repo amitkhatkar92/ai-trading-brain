@@ -183,6 +183,13 @@ class MarketDataRouter:
                 raw = self._dhan.get_multiple_quotes(dhan_targets)
                 for sym, q in raw.items():
                     bare = self._bare(sym)
+                    # DTA-SIM-QUOTE-LEAK-001: DhanFeed substitutes a simulated quote
+                    # (feed_source="SIM", about Rs 1,000) when Dhan and Yahoo both fail.
+                    # Relabelling it "DHAN" below passed a fake price to the trade
+                    # monitor, which stopped out RAYMOND on 2026-12-10. A SIM quote
+                    # counts as a miss so it falls to Yahoo, cache, then degraded.
+                    if q is not None and getattr(q, "feed_source", "") == "SIM":
+                        continue
                     if q and getattr(q, "ltp", 0) > 0:
                         q.feed_source     = "DHAN"
                         q.fallback_active = False
