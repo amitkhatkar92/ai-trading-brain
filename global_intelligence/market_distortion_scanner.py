@@ -65,21 +65,9 @@ log = get_logger(__name__)
 # ─────────────────────────────────────────────────────────────────────────────
 # Format: "YYYY-MM-DD" : institution
 CENTRAL_BANK_DATES: Dict[str, str] = {
-    # FOMC / RBI MPC / US CPI dates now come from market_intelligence.event_calendar
-    # (verified against the Fed, RBI and BLS schedules) and are merged in below.
-    # ── ECB ──────────────────────────────────────────────────────────
-    "2026-01-30": "ECB Rate Decision",
-    "2026-03-05": "ECB Rate Decision",
-    "2026-04-16": "ECB Rate Decision",
-    "2026-06-04": "ECB Rate Decision",
-    "2026-07-23": "ECB Rate Decision",
-    "2026-09-10": "ECB Rate Decision",
-    "2026-10-22": "ECB Rate Decision",
-    "2026-12-10": "ECB Rate Decision",
-    # ── US jobs ──────────────────────────────────────────────────────
-    "2026-03-06": "US NFP",
-    "2026-04-03": "US NFP",
-    "2026-05-01": "US NFP",
+    # FOMC / RBI MPC / ECB / US CPI / US jobs dates all come from
+    # market_intelligence.event_calendar (verified against the official
+    # schedules) and are merged in below. The old ECB list here was wrong.
 }
 try:
     from market_intelligence.event_calendar import central_bank_dates as _verified_cb_dates

@@ -33,7 +33,7 @@ def test_calendar_matches_official_dates():
 def test_after_close_events_carry_gap_risk_but_rbi_does_not():
     assert [e["kind"] for e in cal.carry_gap_risk_events(date(2026, 12, 9))] == ["FOMC"]
     assert [e["kind"] for e in cal.carry_gap_risk_events(date(2026, 12, 10))] == ["US_CPI"]
-    assert cal.carry_gap_risk_events(date(2027, 2, 5)) == []  # RBI resolves 11:00 IST
+    assert cal.carry_gap_risk_events(date(2026, 12, 4)) == []  # RBI only, resolves by 11:00 IST
     assert cal.carry_gap_risk_events(date(2026, 12, 11)) == []
 
 
@@ -124,6 +124,20 @@ def test_verdict_needs_enough_events(tmp_path, close_ret, expected):
                            "ret_open_pct": close_ret, "ret_close_pct": close_ret, "gapped_through_stop": False})
     assert rule.summarize(res)["verdict"] == expected
     assert rule.summarize(str(tmp_path / "none.jsonl"))["verdict"] == "TOO_EARLY"
+
+
+def test_additional_events_and_shadow_scope():
+    kinds = {e["kind"] for e in cal.EVENTS}
+    assert {"US_NFP", "ECB", "BOJ", "BUDGET"} <= kinds
+    # NFP after the close is HIGH and feeds the shadow rule; ECB is MEDIUM and does not
+    assert [e["kind"] for e in cal.carry_gap_risk_events(date(2027, 3, 5))] == ["US_NFP"]
+    assert cal.carry_gap_risk_events(date(2027, 3, 18)) == []  # ECB and BoJ: medium / in-session
+    from global_intelligence.market_distortion_scanner import CENTRAL_BANK_DATES
+    assert "2027-03-18" in CENTRAL_BANK_DATES            # ECB flagged
+    assert "2027-04-28" in CENTRAL_BANK_DATES            # FOMC day, not a BoJ-only day
+    assert "2027-01-22" not in CENTRAL_BANK_DATES        # BoJ-only day is not a scanner flag
+    assert "2026-12-10" in CENTRAL_BANK_DATES            # old wrong ECB date no longer the reason
+    assert "2026-10-22" not in CENTRAL_BANK_DATES        # wrong old ECB date removed
 
 
 def test_experiment_registry_still_valid():
