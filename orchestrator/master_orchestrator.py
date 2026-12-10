@@ -4362,6 +4362,12 @@ class MasterOrchestrator:
         cycle's approved signals — this method's own logic is otherwise
         byte-identical to what used to run inline."""
         # ── Equity / Futures path (original logic) ─────────────────
+        # DTA-EVENT-DAY-RULE-001: shadow-only observation, never blocks.
+        try:
+            from research_governance.event_day_rule import shadow_check_new_entry
+            shadow_check_new_entry(signal)
+        except Exception:
+            pass
         # NOTE: OPTIONS/SPREAD signals are handled in _run_options_fast_path()
         # BEFORE the debate loop.  They will never appear here.
         order = self.order_manager.execute(
@@ -8143,6 +8149,10 @@ class MasterOrchestrator:
             _scaleup_rec()
             from research_governance.decision_quality import record_daily as _dq_rec
             _dq_rec()
+            from research_governance.event_day_rule import record_daily as _evd_rec
+            _evd = _evd_rec()
+            if _evd.get("would_block_n") or _evd.get("open_carry_n"):
+                log.info("[EventDayRule] %s", _evd)
             from shadow_bench.bench import run_daily as _sb_run
             _sb = _sb_run()
             if _sb.get("components"):
@@ -9293,6 +9303,26 @@ class MasterOrchestrator:
             log.info("[Orchestrator] 🏖️  NSE HOLIDAY — market-close notify skipped.")
             return
         log.info("[Orchestrator] 🔔 Market CLOSE — 15:30 notification")
+
+        # DTA-EVENT-DAY-RULE-001: pre-event exposure report + carry snapshot
+        # (shadow evidence). Report only; nothing is closed or blocked.
+        try:
+            from research_governance.event_day_rule import (
+                risk_events_today as _ev_today, exposure_report as _ev_rep,
+                format_exposure_alert as _ev_fmt, snapshot_open_carries as _ev_snap)
+            if _ev_today():
+                def _ev_px(sym):
+                    from data_feeds import get_feed_manager as _gfm_ev
+                    _q = _gfm_ev().get_quote(f"{sym}.NS")
+                    return float(_q.ltp) if (_q and _q.ltp and _q.ltp > 0) else None
+                _ev_orders = self.order_manager.get_open_orders()
+                _ev_snap(_ev_orders, price_fn=_ev_px)
+                _ev_report = _ev_rep(_ev_orders, price_fn=_ev_px)
+                log.warning("[EventDay] %s", _ev_report)
+                from notifications import get_notifier as _ev_ntf
+                _ev_ntf().send_alert(_ev_fmt(_ev_report))
+        except Exception as _ev_exc:
+            log.debug("[EventDay] exposure report error (non-critical): %s", _ev_exc)
 
         # GAP-007: Paper mode EOD force-close — close all intraday positions with
         # best available LTP so learning engine receives real closed-trade records.

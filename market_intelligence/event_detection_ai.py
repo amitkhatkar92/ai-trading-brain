@@ -17,6 +17,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any, Dict, List
 
+from market_intelligence.event_calendar import known_events_dict
 from models.agent_output import AgentOutput
 from utils import get_logger
 
@@ -26,14 +27,12 @@ log = get_logger(__name__)
 # resolve_hour_ist: IST hour (24h) after which the event is considered resolved
 #   on event day. None = post-market event (US events after 21:00 IST) —
 #   stays active all Indian market hours, expires naturally next day.
-KNOWN_EVENTS: Dict[str, Dict[str, Any]] = {
-    # format: "YYYY-MM-DD": {"name": ..., "impact": ..., "sectors": [...], "resolve_hour_ist": int|None}
-    "2026-03-15": {"name": "RBI Monetary Policy",       "impact": "HIGH",   "sectors": ["Banking"], "resolve_hour_ist": 11},
-    "2026-03-20": {"name": "US Fed FOMC Meeting",        "impact": "HIGH",   "sectors": ["All"],     "resolve_hour_ist": None},
-    "2026-04-01": {"name": "Q4 Results Season Start",    "impact": "MEDIUM", "sectors": ["All"],     "resolve_hour_ist": 12},
-    "2026-04-15": {"name": "US CPI Release",             "impact": "HIGH",   "sectors": ["All"],     "resolve_hour_ist": None},
-    "2026-02-01": {"name": "Union Budget",               "impact": "HIGH",   "sectors": ["All"],     "resolve_hour_ist": 13},
-}
+#
+# DTA-EVENT-CALENDAR-001: dates now come from market_intelligence.event_calendar
+# (verified against the Fed, RBI and BLS schedules). The old hard-coded list
+# ended in April 2026, so no December event was ever reported.
+# format: "YYYY-MM-DD": {"name": ..., "impact": ..., "sectors": [...], "resolve_hour_ist": int|None}
+KNOWN_EVENTS: Dict[str, Dict[str, Any]] = known_events_dict()
 
 
 class EventDetectionAI:

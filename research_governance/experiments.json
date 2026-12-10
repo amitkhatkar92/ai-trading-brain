@@ -272,6 +272,21 @@
       "decision": "REDESIGN",
       "next_action": "Make the edge-research loop (research_governance) the source of hypotheses: each hypothesis is a testable rule with an out-of-sample test, not a textual gap.",
       "status": "REDESIGN"
+    },
+    {
+      "id": "event_day_carry_rule",
+      "module": "research_governance/event_day_rule.py",
+      "objective": "Test whether delivery carries bought late (after 13:00 IST) on a day with a major event announced after the Indian close (US Fed, US CPI) lose more to the next opening gap than normal carries, so that a no-new-carry-after-13:00 rule would help.",
+      "baseline": "No rule: new carries are allowed all session on event days.",
+      "started": "2026-12-10",
+      "observations": "Shadow only. Calendar verified against the Fed, BLS and RBI schedules (DTA-EVENT-CALENDAR-001); the old lists were stale or wrong (FOMC 6-7 May and 4-5 Nov are not decision days). Each would-be-blocked entry and each open carry at the close is logged and scored against the next session's open and close.",
+      "validation_period": "At least 6 distinct events with a would-be-blocked entry, about Jan-Apr 2027 (FOMC 27 Jan, 17 Mar, 28 Apr; CPI 13 Jan, 11 Feb, 10 Mar, 13 Apr).",
+      "success_criteria": "Mean next-session close return of would-be-blocked entries <= -0.30% over >= 6 events (SUPPORTS_RULE), then ask the owner to approve enforcement.",
+      "failure_criteria": "Mean >= +0.30% (CONTRADICTS_RULE) or no clear effect: discontinue; the exposure report stays.",
+      "decision_date": "2027-04-30",
+      "decision": "CONTINUE",
+      "next_action": "Read the latest data/research_governance/event_day_summary.jsonl line at the decision date. Compare with the same lane's next-session return on non-event days before proposing enforcement. Enforcement needs owner approval.",
+      "status": "SHADOW"
     }
   ]
 }

@@ -65,42 +65,8 @@ log = get_logger(__name__)
 # ─────────────────────────────────────────────────────────────────────────────
 # Format: "YYYY-MM-DD" : institution
 CENTRAL_BANK_DATES: Dict[str, str] = {
-    # ── US Fed FOMC ──────────────────────────────────────────────────
-    "2026-01-28": "US Fed FOMC",
-    "2026-01-29": "US Fed FOMC",
-    "2026-03-18": "US Fed FOMC",
-    "2026-03-19": "US Fed FOMC",
-    "2026-05-06": "US Fed FOMC",
-    "2026-05-07": "US Fed FOMC",
-    "2026-06-17": "US Fed FOMC",
-    "2026-06-18": "US Fed FOMC",
-    "2026-07-29": "US Fed FOMC",
-    "2026-07-30": "US Fed FOMC",
-    "2026-09-16": "US Fed FOMC",
-    "2026-09-17": "US Fed FOMC",
-    "2026-11-04": "US Fed FOMC",
-    "2026-11-05": "US Fed FOMC",
-    "2026-12-09": "US Fed FOMC",
-    "2026-12-10": "US Fed FOMC",
-    # ── RBI MPC ──────────────────────────────────────────────────────
-    "2026-02-05": "RBI MPC",
-    "2026-02-06": "RBI MPC",
-    "2026-02-07": "RBI MPC",
-    "2026-04-07": "RBI MPC",
-    "2026-04-08": "RBI MPC",
-    "2026-04-09": "RBI MPC",
-    "2026-06-04": "RBI MPC",
-    "2026-06-05": "RBI MPC",
-    "2026-06-06": "RBI MPC",
-    "2026-08-05": "RBI MPC",
-    "2026-08-06": "RBI MPC",
-    "2026-08-07": "RBI MPC",
-    "2026-10-06": "RBI MPC",
-    "2026-10-07": "RBI MPC",
-    "2026-10-08": "RBI MPC",
-    "2026-12-03": "RBI MPC",
-    "2026-12-04": "RBI MPC",
-    "2026-12-05": "RBI MPC",
+    # FOMC / RBI MPC / US CPI dates now come from market_intelligence.event_calendar
+    # (verified against the Fed, RBI and BLS schedules) and are merged in below.
     # ── ECB ──────────────────────────────────────────────────────────
     "2026-01-30": "ECB Rate Decision",
     "2026-03-05": "ECB Rate Decision",
@@ -110,14 +76,16 @@ CENTRAL_BANK_DATES: Dict[str, str] = {
     "2026-09-10": "ECB Rate Decision",
     "2026-10-22": "ECB Rate Decision",
     "2026-12-10": "ECB Rate Decision",
-    # ── US CPI / jobs ────────────────────────────────────────────────
-    "2026-03-11": "US CPI Release",
-    "2026-04-14": "US CPI Release",
-    "2026-05-13": "US CPI Release",
+    # ── US jobs ──────────────────────────────────────────────────────
     "2026-03-06": "US NFP",
     "2026-04-03": "US NFP",
     "2026-05-01": "US NFP",
 }
+try:
+    from market_intelligence.event_calendar import central_bank_dates as _verified_cb_dates
+    CENTRAL_BANK_DATES.update(_verified_cb_dates())
+except Exception:  # calendar problem must never break the scanner
+    pass
 
 # ─────────────────────────────────────────────────────────────────────────────
 # SCORE THRESHOLDS
