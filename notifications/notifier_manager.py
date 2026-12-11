@@ -23,9 +23,11 @@ Alert categories with auto-formatting:
 """
 
 from __future__ import annotations
+import html as _html
 import json
 import os
 import queue
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -37,6 +39,12 @@ from typing import List, Optional
 from utils import get_logger
 
 log = get_logger(__name__)
+
+# Bodies built with HTML tags must be sent in Telegram HTML mode; in Markdown mode the
+# tags (and entities such as &amp;) appear as raw text.
+_HTML_TAG       = re.compile(r"</?(?:b|i|code|pre|u|s)>")
+_HTML_STRAY_LT  = re.compile(r"<(?!/?(?:b|i|code|pre|u|s)>)")
+_HTML_STRAY_AMP = re.compile(r"&(?!(?:amp|lt|gt|quot|#\d+|#x[0-9a-fA-F]+);)")
 
 
 def _get_nifty_str() -> str:
@@ -88,6 +96,7 @@ class Alert:
     body:       str
     priority:   int   = 1     # 1=normal 2=high 3=critical
     timestamp:  str   = field(default_factory=lambda: datetime.now().strftime("%H:%M:%S"))
+    force_html: bool  = False   # send in HTML mode (plain-language messages; avoids Markdown breaking on '_')
 
     def to_telegram_message(self) -> str:
         icon  = _ICONS.get(self.alert_type, "ℹ️")
@@ -98,6 +107,20 @@ class Alert:
             self.body,
         ]
         return "\n".join(lines)
+
+    def is_html(self) -> bool:
+        """True when the body uses HTML tags (<b>, <i>, <code>); Markdown mode would show them as raw text."""
+        return self.force_html or bool(_HTML_TAG.search(self.body))
+
+    def to_telegram_html(self) -> str:
+        icon = _ICONS.get(self.alert_type, "ℹ️")
+        body = _HTML_STRAY_LT.sub("&lt;", self.body)
+        body = _HTML_STRAY_AMP.sub("&amp;", body)
+        return "\n".join([f"{icon} <b>{_html.escape(self.title)}</b>", f"🕐 {self.timestamp}", "", body])
+
+    def to_plain_message(self) -> str:
+        """Tag-free text for the last-resort retry."""
+        return _html.unescape(_HTML_TAG.sub("", self.to_telegram_html()))
 
     def to_log_message(self) -> str:
         icon = _ICONS.get(self.alert_type, "ℹ️")
@@ -160,14 +183,17 @@ class TelegramNotifier:
         while self._running:
             try:
                 alert = self._queue.get(timeout=2)
-                msg   = alert.to_telegram_message()
-                # Attempt 1: send with Markdown formatting.
-                # Attempt 2: if Markdown parse fails (e.g. unmatched _ from
-                # dynamic content like RECONCILIATION_SUSPECT or Bull_Call_Spread),
-                # retry without parse_mode so the alert is never silently dropped.
+                # HTML-bodied alerts go out in HTML mode, others in Markdown; both fall
+                # back to plain text so an alert is never dropped for a formatting error.
+                if alert.is_html():
+                    _attempts = (("HTML", alert.to_telegram_html()), (None, alert.to_plain_message()))
+                else:
+                    _m = alert.to_telegram_message()
+                    _attempts = (("Markdown", _m), (None, _m))
+                msg   = _attempts[0][1]
                 _sent = False
-                for _parse_mode in ("Markdown", None):
-                    _payload = {"chat_id": self._chat_id, "text": msg}
+                for _parse_mode, _text in _attempts:
+                    _payload = {"chat_id": self._chat_id, "text": _text}
                     if _parse_mode:
                         _payload["parse_mode"] = _parse_mode
                     try:
@@ -408,34 +434,25 @@ class NotifierManager:
         self,
         symbol: str, direction: str,
         entry: float, stop: float, target: float,
-        strategy: str, mode: str = "paper",
+        strategy: str, mode: str = "paper", quantity: int = 0,
     ) -> None:
-        rr    = abs(target - entry) / abs(entry - stop) if entry != stop else 0
-        _nifty = _get_nifty_str()
-        body  = (f"Symbol: `{symbol}`\n"
-                 f"Direction: {direction}\n"
-                 f"Entry: ₹{entry:.2f}  SL: ₹{stop:.2f}  Target: ₹{target:.2f}\n"
-                 f"R:R = {rr:.1f}  Strategy: `{strategy}`\n"
-                 f"Mode: {'🧪 PAPER' if mode == 'paper' else '💵 LIVE'}"
-                 f"{_nifty}")
-        self._dispatch(Alert(AlertType.TRADE_OPENED, f"Trade Opened: {symbol}", body))
+        from notifications.message_text import trade_opened_text
+        title, body = trade_opened_text(symbol, direction, entry, stop, target,
+                                        strategy, mode, quantity)
+        self._dispatch(Alert(AlertType.TRADE_OPENED, title, body, force_html=True))
 
     def trade_closed(
         self,
         symbol: str, pnl: float, r_multiple: float,
         strategy: str, mode: str = "paper",
+        reason: Optional[str] = None, entry_price: float = 0.0,
+        exit_price: float = 0.0, quantity: int = 0, direction: str = "BUY",
     ) -> None:
-        won   = pnl > 0
-        icon  = "💰" if won else "🔴"
-        _nifty = _get_nifty_str()
-        body  = (f"Symbol: `{symbol}`\n"
-                 f"Net P&L: {'₹' + f'{pnl:+,.0f}'}\n"
-                 f"R-Multiple: {r_multiple:+.2f}R\n"
-                 f"Strategy: `{strategy}`  Mode: {'🧪 PAPER' if mode == 'paper' else '💵 LIVE'}"
-                 f"{_nifty}")
-        title = f"{icon} Trade Closed: {symbol} ({'WIN' if won else 'LOSS'})"
+        from notifications.message_text import trade_closed_text
+        title, body = trade_closed_text(symbol, pnl, r_multiple, strategy, mode, reason,
+                                        entry_price, exit_price, quantity, direction)
         self._dispatch(Alert(AlertType.TRADE_CLOSED, title, body,
-                             priority=2 if abs(r_multiple) >= 2 else 1))
+                             priority=2 if abs(r_multiple) >= 2 else 1, force_html=True))
 
     def trade_rejected(self, symbol: str, reason: str) -> None:
         body = f"Symbol: `{symbol}`\nReason: {reason}"
@@ -495,6 +512,10 @@ class NotifierManager:
 
     def market_alert(self, title: str, body: str) -> None:
         self._dispatch(Alert(AlertType.MARKET_ALERT, title, body))
+
+    def plain_alert(self, title: str, body: str) -> None:
+        """Plain-language alert sent in HTML mode so '_' and '*' in names cannot break formatting."""
+        self._dispatch(Alert(AlertType.MARKET_ALERT, title, body, force_html=True))
 
     def send_alert(self, message: str) -> None:
         """Single-argument convenience wrapper used by MasterOrchestrator."""

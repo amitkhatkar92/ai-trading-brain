@@ -1360,7 +1360,7 @@ class OrderManager:
                         symbol=signal.symbol, direction=signal.direction.value,
                         entry=_final_px, stop=signal.stop_loss,
                         target=signal.target_price, strategy=signal.strategy_name,
-                        mode=_mode,
+                        mode=_mode, quantity=getattr(record, "quantity", 0),
                     )
                 else:
                     # Price not yet at limit — send pending notification.
@@ -1375,7 +1375,7 @@ class OrderManager:
                     symbol=signal.symbol, direction=signal.direction.value,
                     entry=signal.entry_price, stop=signal.stop_loss,
                     target=signal.target_price, strategy=signal.strategy_name,
-                    mode=_mode,
+                    mode=_mode, quantity=getattr(record, "quantity", 0),
                 )
         except Exception:
             pass
@@ -1839,7 +1839,9 @@ class OrderManager:
             _mode = "paper" if self._paper_mode else "live"
             get_notifier().trade_closed(
                 symbol=rec.symbol, pnl=pnl, r_multiple=_r_mult,
-                strategy=rec.strategy, mode=_mode,
+                strategy=rec.strategy, mode=_mode, reason=reason,
+                entry_price=rec.entry_price, exit_price=exit_price,
+                quantity=rec.quantity, direction=rec.direction,
             )
         except Exception:
             pass

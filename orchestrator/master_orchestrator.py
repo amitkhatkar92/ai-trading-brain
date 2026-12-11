@@ -1024,10 +1024,11 @@ class MasterOrchestrator:
                         _dist.risk_level, _dist.stress_score,
                         _dist.active_flags or "none")
             if self.notifier and _dist.risk_level in ("HIGH", "EXTREME"):
-                self.notifier.send_alert(
-                    f"🚨 <b>DISTORTION ALERT</b> — Risk={_dist.risk_level}  "
-                    f"Score={_dist.stress_score}/8\n"
-                    + (f"Flags: {', '.join(_dist.active_flags)}" if _dist.active_flags else "")
+                from notifications.message_text import distortion_text
+                self.notifier.plain_alert(
+                    "Market stress warning",
+                    distortion_text(_dist.risk_level, _dist.stress_score,
+                                    _dist.active_flags or []),
                 )
         self.bus.publish(SystemEvent(
             event_type=EventType.DISTORTION_DETECTED,
@@ -4733,13 +4734,20 @@ class MasterOrchestrator:
                     _gap_sec, _MONITOR_INTERVAL_SEC, _open_count,
                     self._last_monitor_ts.strftime("%H:%M:%S"),
                 )
-                if _open_count > 0 and self._is_market_session():
+                # DTA-MESSAGE-CLARITY-001: the first check of a new day always follows the
+                # overnight break; only a gap inside one trading day is a real blackout.
+                _same_session = (self._last_monitor_ts.date() == _now_ts.date()
+                                 and self._last_monitor_ts.hour * 60 + self._last_monitor_ts.minute >= 9 * 60 + 15)
+                if _open_count > 0 and self._is_market_session() and _same_session:
                     try:
                         from notifications.notifier_manager import get_notifier
-                        get_notifier().send_alert(
-                            f"[MonitoringGap] {_gap_sec/60:.0f} min monitoring blackout "
-                            f"during market hours. {_open_count} position(s) unmonitored.\n"
-                            f"Last monitor: {self._last_monitor_ts.strftime('%H:%M:%S IST')}"
+                        from notifications.message_text import monitoring_gap_text
+                        get_notifier().plain_alert(
+                            "Position checks paused",
+                            monitoring_gap_text(
+                                _gap_sec / 60, _open_count,
+                                self._last_monitor_ts.strftime("%H:%M"),
+                                _now_ts.strftime("%H:%M")),
                         )
                     except Exception:
                         pass
@@ -6710,7 +6718,13 @@ class MasterOrchestrator:
             )
         except Exception:
             pass
-        if self.notifier:
+        import config as _cfg_cr
+        _consolidated = getattr(_cfg_cr, "ENABLE_CONSOLIDATED_DAILY_REPORT", True)
+        if self.notifier and _consolidated:
+            from notifications.daily_report import send_daily_report
+            send_daily_report(self.notifier, self.order_manager, self.trade_monitor,
+                              TOTAL_CAPITAL, paper_trades=trades)
+        elif self.notifier:
             self.notifier.eod_summary(
                 len(trades), wins, losses, total_pnl, TOTAL_CAPITAL,
                 stability_streak=_stab_streak,
@@ -6790,7 +6804,8 @@ class MasterOrchestrator:
             eval_text    = self.self_evaluator.render(eval_result)
             log.info("\n%s", eval_text)
             self.self_evaluator.save(eval_result, eval_text)
-            self.self_evaluator.notify(eval_result, eval_text)
+            if not _consolidated:
+                self.self_evaluator.notify(eval_result, eval_text)
             self.bus.publish(SystemEvent(
                 event_type   = EventType.EOD_SELF_EVAL_COMPLETE,
                 source_agent = "DailyAISelfEvaluator",
@@ -6808,9 +6823,10 @@ class MasterOrchestrator:
         try:
             from learning_system.eod_retrospective import run_eod_retrospective
             _retro_plain, _retro_html = run_eod_retrospective()
-            if self.notifier:
+            if self.notifier and not _consolidated:
                 self.notifier.market_alert("📊 Daily Retrospective", _retro_html)
-            log.info("[EOD-Retro] Operational retrospective sent.")
+            log.info("[EOD-Retro] Operational retrospective %s.",
+                     "saved" if _consolidated else "sent")
         except Exception as _retro_exc:
             log.warning("[EOD-Retro] Retrospective failed: %s", _retro_exc)
 
@@ -6822,7 +6838,7 @@ class MasterOrchestrator:
                 _perf_plain = analytics.daily_report()
                 _perf_tg    = analytics.telegram_report()
                 log.info("\n%s", _perf_plain)
-                if self.notifier:
+                if self.notifier and not _consolidated:
                     self.notifier.market_alert("📊 AI Performance Report", _perf_tg)
                 log.info("[TradeAnalytics] Performance report sent (%d trades).",
                          analytics.trade_count())
@@ -6841,7 +6857,7 @@ class MasterOrchestrator:
             from learning_system.strategy_performance_tracker import get_stability_ledger
             _stability = get_stability_ledger()
             log.info("[EOD] %s", _stability.status_summary())
-            if self.notifier:
+            if self.notifier and not _consolidated:
                 self.notifier.market_alert(
                     "📊 Stability Check",
                     _stability.status_summary(),
@@ -8953,7 +8969,12 @@ class MasterOrchestrator:
         try:
             from sandy import get_sandy_supervisor
             if self.notifier:
-                self.notifier.market_alert("🤖 Sandy — Daily Agent Digest", get_sandy_supervisor().daily_digest())
+                import config as _cfg_sd
+                if not getattr(_cfg_sd, "ENABLE_CONSOLIDATED_DAILY_REPORT", True):
+                    self.notifier.market_alert("🤖 Sandy — Daily Agent Digest", get_sandy_supervisor().daily_digest())
+                elif datetime.now().weekday() == 4:   # Friday: short weekly summary
+                    self.notifier.plain_alert("Learning agents – weekly summary",
+                                              get_sandy_supervisor().short_digest())
         except Exception as _sandy_exc:
             log.debug("[Sandy] EOD digest error (non-critical): %s", _sandy_exc)
 

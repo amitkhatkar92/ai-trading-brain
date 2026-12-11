@@ -87,6 +87,9 @@ ENABLE_LATE_POSITION_CAP = os.getenv("ENABLE_LATE_POSITION_CAP", "true").lower()
 # govern themselves from evidence (selection_engine/scorecard.py).
 ENABLE_SELECTION_ENGINE_BRIDGE = os.getenv("ENABLE_SELECTION_ENGINE_BRIDGE", "true").lower() == "true"
 ENABLE_SELECTION_ENGINE_GATE   = os.getenv("ENABLE_SELECTION_ENGINE_GATE", "true").lower() == "true"
+# DTA-MESSAGE-CLARITY-001: one short daily Telegram report instead of five overlapping end-of-day
+# messages (the detailed reports are still saved to data/logs). false restores the old messages.
+ENABLE_CONSOLIDATED_DAILY_REPORT = os.getenv("ENABLE_CONSOLIDATED_DAILY_REPORT", "true").lower() == "true"
 # Broker holdings no tracked order accounts for are adopted under carry governance and exited by
 # carry expiry (execution_engine/order_manager.py::adopt_untracked_holdings). List any symbol that
 # is deliberately held outside this system (a manual long-term holding) to exempt it.

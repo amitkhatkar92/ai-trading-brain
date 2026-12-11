@@ -39,6 +39,6 @@ def format_slow_carry_alert(order: Any, ltp: float, r_now: float, age_days: int,
         f"Stop Rs {order.stop_loss:.2f}  |  Target Rs {order.target:.2f}\n"
         f"No action needed. The system exits by itself at the stop, at the target, "
         f"or {_exit_line(order, now)}.\n"
-        f"Strategy: `{order.strategy}`"
+        f"Strategy: {order.strategy}"
     )
     return "ℹ️ Slow carry (information only)", body

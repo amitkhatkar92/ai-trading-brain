@@ -79,6 +79,20 @@ class SandySupervisor:
         except Exception as exc:
             return f"Sandy hit an error building the digest: {exc}"
 
+    def short_digest(self) -> str:
+        """Three-line summary for Telegram (DTA-MESSAGE-CLARITY-001). Never raises."""
+        try:
+            from notifications.message_text import sandy_short_text
+            reports = self.poll_all_agents()
+            attention = [r for r in reports.values() if r.issues or r.trend in (TREND_IDLE, TREND_DEGRADING)]
+            waiting = [r for r in reports.values() if r not in attention
+                       and any(k in str(r.stage).upper() for k in ("WAITING", "SHADOW", "DORMANT"))]
+            lines = [f"{r.name}: {(r.issues[0] if r.issues else 'no new evidence for a week')}" for r in attention]
+            return sandy_short_text(len(reports), len(reports) - len(attention) - len(waiting),
+                                    len(waiting), lines)
+        except Exception as exc:
+            return f"Sandy could not build the weekly summary: {exc}"
+
     def answer(self, query: str) -> str:
         """
         Fixed-keyword, template-based query response. Never raises.

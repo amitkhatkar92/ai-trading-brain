@@ -318,18 +318,21 @@ class TradeMonitor:
                         order.symbol, zone_px, ltp,
                     )
                     try:
-                        from notifications.notifier_manager import get_notifier
-                        rr = (abs(order.target - zone_px) / abs(zone_px - order.stop_loss)
-                              if order.stop_loss and order.stop_loss != zone_px else 0)
-                        get_notifier().trade_opened(
-                            symbol=order.symbol,
-                            direction=order.direction,
-                            entry=zone_px,
-                            stop=order.stop_loss,
-                            target=order.target,
-                            strategy=order.strategy,
-                            mode="paper",
-                        )
+                        # DTA-MESSAGE-CLARITY-001: in live mode OrderManager already sent the
+                        # "Bought" message at submission; this one repeated it labelled PAPER.
+                        _live = not getattr(self._order_manager, "_paper_mode", True)
+                        if not _live:
+                            from notifications.notifier_manager import get_notifier
+                            get_notifier().trade_opened(
+                                symbol=order.symbol,
+                                direction=order.direction,
+                                entry=zone_px,
+                                stop=order.stop_loss,
+                                target=order.target,
+                                strategy=order.strategy,
+                                mode="paper",
+                                quantity=order.quantity,
+                            )
                     except Exception:
                         pass
                     continue   # evaluate SL/target from next cycle onward
@@ -428,7 +431,7 @@ class TradeMonitor:
                     from notifications.notifier_manager import get_notifier
                     from trade_monitoring.alert_text import format_slow_carry_alert
                     _title, _body = format_slow_carry_alert(order, _cur_ltp, r_now, age_days)
-                    get_notifier().market_alert(_title, _body)
+                    get_notifier().plain_alert(_title, _body)
                 except Exception:
                     pass
 
