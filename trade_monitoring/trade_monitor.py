@@ -426,19 +426,9 @@ class TradeMonitor:
                 )
                 try:
                     from notifications.notifier_manager import get_notifier
-                    # Wrap strategy in backticks so underscores (e.g. Mean_Reversion)
-                    # are not mis-parsed as Markdown italic delimiters by Telegram.
-                    get_notifier().market_alert(
-                        "⚠️ Stale Carry Alert",
-                        f"{order.symbol} ({order.direction}) has been open "
-                        f"{age_days} day(s) with minimal movement "
-                        f"(R={r_now:+.2f}).\n"
-                        f"Entry: ₹{order.entry_price:.2f}  "
-                        f"SL: ₹{order.stop_loss:.2f}  "
-                        f"Target: ₹{order.target:.2f}\n"
-                        f"Strategy: `{order.strategy}` (threshold: {_stale_days}d)\n"
-                        f"Manual review recommended. No auto-close.",
-                    )
+                    from trade_monitoring.alert_text import format_slow_carry_alert
+                    _title, _body = format_slow_carry_alert(order, _cur_ltp, r_now, age_days)
+                    get_notifier().market_alert(_title, _body)
                 except Exception:
                     pass
 
