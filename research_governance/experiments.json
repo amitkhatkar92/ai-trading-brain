@@ -287,6 +287,21 @@
       "decision": "CONTINUE",
       "next_action": "Read the latest data/research_governance/event_day_summary.jsonl line at the decision date. Compare with the same lane's next-session return on non-event days before proposing enforcement. Enforcement needs owner approval.",
       "status": "SHADOW"
+    },
+    {
+      "id": "risk_model_self_retraining",
+      "module": "research_governance/risk_model.py",
+      "objective": "Forecast next week's market volatility from 19 years of NIFTY and India VIX, refit daily on matured outcomes only, and score itself live so the risk state improves with data.",
+      "baseline": "Stock-breadth stress flags alone (validated on 2 years) and no model.",
+      "started": "2026-12-15",
+      "observations": "19-year study: direction not predictable (rank IC -0.02..0.05 at 5 days); risk predictable (VIX, drawdown, realised vol, range: IC 0.4-0.6, same sign in 17-18 of 18 years). Walk-forward ridge 2012-2026: mean IC 0.40, positive all 15 years (VIX alone 0.37, recent vol 0.24); top-fifth forecasts had 1.23% daily vol vs 0.59% bottom 40%, higher in 11 of 11 years.",
+      "validation_period": "Live: 30 scored forecasts (about 6 weeks).",
+      "success_criteria": "Live rank IC > 0.2 over >= 30 scored forecasts and mean realised volatility in STRESSED forecasts above CALM.",
+      "failure_criteria": "Live rank IC < 0 over >= 30 scored forecasts: the model switches itself off automatically (the stock-breadth flags decide); discontinue if it does not recover by the decision date.",
+      "decision_date": "2027-01-29",
+      "decision": "CONTINUE",
+      "next_action": "Read data/research_governance/risk_model_ledger.jsonl and the [RiskModel] log lines. If live IC holds, keep as the primary risk state; if not, remove it from market_context and keep the flags.",
+      "status": "LIVE_SCORED"
     }
   ]
 }

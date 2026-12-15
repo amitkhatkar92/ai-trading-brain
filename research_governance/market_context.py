@@ -94,6 +94,27 @@ def risk_from_levels(levels: List[tuple], closes: Dict[str, Dict[str, float]]) -
             "breadth50": round(breadth, 2) if breadth is not None else None}
 
 
+def _merge_model(risk: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Add the self-retraining 19-year model (risk_model.py). STRESSED if either it or the stock-breadth flags say so.
+    Both were validated independently; the model is ignored automatically if its live score turns negative."""
+    try:
+        from research_governance.risk_model import current_forecast
+        fc = current_forecast()
+        if not fc:
+            return risk
+        merged = dict(risk or {"state": "NORMAL", "flags": 0})
+        merged["model_state"] = fc["state"]
+        merged["model_pct"] = fc["percentile"]
+        merged["expected_daily_vol_pct"] = fc["expected_daily_vol_pct"]
+        if fc["state"] == "STRESSED":
+            merged["state"] = "STRESSED"
+        elif fc["state"] == "CALM" and merged.get("state") == "NORMAL":
+            merged["state"] = "CALM"
+        return merged
+    except Exception:
+        return risk
+
+
 def market_state(db_path: str = DB_PATH, lookback_days: int = 120) -> Optional[Dict[str, Any]]:
     try:
         import sqlite3
@@ -117,7 +138,7 @@ def market_state(db_path: str = DB_PATH, lookback_days: int = 120) -> Optional[D
         levels = index_levels(closes)
         state = state_from_levels(levels)
         if state is not None:
-            state["risk"] = risk_from_levels(levels, closes)
+            state["risk"] = _merge_model(risk_from_levels(levels, closes))
         return state
     except Exception as exc:
         log.debug("[MarketContext] unavailable: %s", exc)
@@ -239,6 +260,8 @@ def describe(state: Optional[Dict[str, Any]]) -> str:
                  "NORMAL": " Risk: normal.",
                  "STRESSED": " Risk: stressed, weekly moves are likely to be about twice as large; "
                              "fewer new positions and no short-volatility option trades."}[rk["state"]]
+        if rk.get("expected_daily_vol_pct") is not None:
+            text += f" Model forecast: about {rk['expected_daily_vol_pct']:.1f}% a day over the next week."
     return text
 
 

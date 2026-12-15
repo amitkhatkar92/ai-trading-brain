@@ -126,6 +126,12 @@
       "lesson": "The market's direction cannot be predicted from price, breadth, trend or volatility features (rank correlation with the next 5-session return is about 0 for all nine; weeks after a fall were better, +1.09% after a drop over 1.5%). The size of the next week's moves can be: drawdown from the 60-session high (-0.53), 10-session realised volatility (+0.48) and breadth (-0.42), same sign in both halves.",
       "evidence": "Equal-weight top-300 liquid index, 491 sessions (effective n about 98 non-overlapping weeks). Stress flags (rv10 > 1.25%, drawdown < -4.3%, breadth50 < 40%) with thresholds fixed on the first half: mean absolute next-5-session move 1.47% (0 flags) vs 3.27% (3 flags) in the first half and 1.42% vs 3.56% in the second. Mean return after stressed days was positive, not negative.",
       "action": "Build market understanding as a risk forecast, not a direction call: fewer new positions and no short-volatility option structures when STRESSED (DTA-RISK-STATE-001). Do not trade market direction from regime labels."
+    },
+    {
+      "id": "L-2026-12-15-07", "date": "2026-12-15", "area": "market_prediction",
+      "lesson": "19 years of NIFTY and India VIX (2007-2026) confirm the 2-year finding: risk is predictable in 17-18 of 18 years, 5-day direction is not. At a 20-day horizon the index shows a contrarian tendency, not a trend: after VIX above 25 the next 20 sessions averaged +4.2% vs +0.6% otherwise (9 of 9 years with enough days), after a 10% drawdown +3.7% vs +0.8% (9 of 9), while being above the 200-day average was followed by LOWER returns (+0.7% vs +2.0%, better in only 1 of 14 years). A walk-forward ridge for next-5-day volatility had IC 0.40, positive in all 15 test years, and the top-fifth forecasts had twice the realised volatility of the bottom 40% in 11 of 11 years.",
+      "evidence": "yfinance ^NSEI and ^INDIAVIX, 4,407 sessions 2008-2026. Stress periods cluster (2008-09, 2020), so the effective number of independent episodes is small; treat the rebound tendency as a caution against selling or cutting exposure after deep falls, not as a buy signal.",
+      "action": "risk_model.py retrains daily and scores itself live. The trend exposure cap (fewer new long carries in a downtrend) rests on this system's own picks losing in weak tapes, not on the index falling; the index tends to rebound, so watch both in the ledger and do not extend the cap to index-level hedging."
     }
   ]
 }

@@ -5792,6 +5792,16 @@ class MasterOrchestrator:
         except Exception as _ph_exc:
             log.warning("[PipelineHealth] check failed (non-critical): %s", _ph_exc)
 
+        # Self-retraining market risk model: refresh 19 years of index/VIX history, refit,
+        # forecast the next sessions' volatility, score earlier forecasts. Read-only research.
+        try:
+            from research_governance.risk_model import run_daily as _rm_run
+            _rm = _rm_run()
+            log.info("[RiskModel] %s", {k: _rm.get(k) for k in ("asof", "state", "percentile", "expected_daily_vol_pct",
+                                                             "trusted", "live_ic", "scored", "status")})
+        except Exception as _rm_exc:
+            log.warning("[RiskModel] failed (non-critical): %s", _rm_exc)
+
     def _run_options_iv_snapshot(self) -> None:
         """DTA-OPTIONS-IV-001: after the close, log the ATM straddle and implied vol of a liquid F&O set
         and resolve matured snapshots. Read-only research; background thread; one chain call per 3 s

@@ -40,6 +40,7 @@ jobs:
             'data/pipeline_health/*'
             'data/reconciliation/*'
             'data/selection_engine/*'
+            'data/market_history/*'
             'data/sector_classification_cache.json'
             'data/nse_holidays_synced.json'
             'data/option_research/*'
