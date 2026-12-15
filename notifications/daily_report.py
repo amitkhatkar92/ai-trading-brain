@@ -94,8 +94,14 @@ def build_report(today: date, capital: float, closed: List[Dict[str, Any]], open
     if untracked:
         attention.append("The broker holds shares the system is not tracking: "
                          + ", ".join(str(u.get("symbol")) for u in untracked))
+    market = ""
+    try:
+        from research_governance.market_context import market_state, describe
+        market = describe(market_state())
+    except Exception:
+        market = ""
     return daily_report_text(f"{today:%a} {today.day} {today:%b}", capital, closed, open_pos, risk,
-                             tomorrow_notes(today), attention)
+                             tomorrow_notes(today), attention, market)
 
 
 def send_daily_report(notifier: Any, order_manager: Any, trade_monitor: Any, capital: float,

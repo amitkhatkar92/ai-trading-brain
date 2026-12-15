@@ -108,6 +108,20 @@ def _universe_return(C, d0: str, d1: str) -> Optional[float]:
         return None
 
 
+def excess_returns(decisions: List[Dict[str, Any]], panel) -> List[float]:
+    """Per-trade return minus the equal-weight universe return over the same holding days (sign-aware).
+    Same-day trades are skipped: there is no holding-period market move to subtract."""
+    ex: List[float] = []
+    if panel is None:
+        return ex
+    for d in decisions:
+        if d["entry_date"] and d["exit_date"] and d["exit_date"] > d["entry_date"]:
+            u = _universe_return(panel, d["entry_date"], d["exit_date"])
+            if u is not None:
+                ex.append(d["return_pct"] - (u if d["direction"] not in ("SHORT", "SELL") else -u))
+    return ex
+
+
 def summarize(decisions: List[Dict[str, Any]], panel=None) -> Dict[str, Dict[str, Any]]:
     by: Dict[str, List[Dict]] = {}
     for d in decisions:
@@ -116,13 +130,7 @@ def summarize(decisions: List[Dict[str, Any]], panel=None) -> Dict[str, Dict[str
     for lane, ds in sorted(by.items()):
         rets = [d["return_pct"] for d in ds]
         rs = [d["r"] for d in ds if d["r"] is not None]
-        ex = []
-        if panel is not None:
-            for d in ds:
-                if d["entry_date"] and d["exit_date"] and d["exit_date"] > d["entry_date"]:
-                    u = _universe_return(panel, d["entry_date"], d["exit_date"])
-                    if u is not None:
-                        ex.append(d["return_pct"] - (u if d["direction"] not in ("SHORT", "SELL") else -u))
+        ex = excess_returns(ds, panel)
         n, t = len(rets), _t(rets)
         mean = sum(rets) / n
         if n >= MIN_N and mean > 0 and (t or 0) >= 2:
@@ -133,7 +141,8 @@ def summarize(decisions: List[Dict[str, Any]], panel=None) -> Dict[str, Dict[str
             verdict = "TOO_EARLY"
         res[lane] = {"n": n, "direction_right": round(sum(1 for x in rets if x > 0) / n, 3), "mean_return_pct": round(mean, 3),
                      "mean_r": round(sum(rs) / len(rs), 3) if rs else None, "t": t,
-                     "excess_pct": round(sum(ex) / len(ex), 3) if ex else None, "excess_n": len(ex), "verdict": verdict}
+                     "excess_pct": round(sum(ex) / len(ex), 3) if ex else None, "excess_n": len(ex),
+                     "excess_t": _t(ex), "verdict": verdict}
     return res
 
 

@@ -122,7 +122,8 @@ def _cap(items: List[str], n: int) -> List[str]:
 
 def daily_report_text(date_label: str, capital: float, closed: List[Dict[str, Any]],
                       open_pos: List[Dict[str, Any]], risk: Dict[str, Any],
-                      tomorrow: List[str], attention: List[str]) -> tuple[str, str]:
+                      tomorrow: List[str], attention: List[str],
+                      market: str = "") -> tuple[str, str]:
     net = sum(c["pnl"] for c in closed)
     wins = sum(1 for c in closed if c["pnl"] > 0)
     losses = sum(1 for c in closed if c["pnl"] < 0)
@@ -151,6 +152,8 @@ def daily_report_text(date_label: str, capital: float, closed: List[Dict[str, An
                      f"({loss_pct:.1f}%). New trades were stopped for the day; it resets tomorrow.")
     else:
         lines.append(f"Risk: within limits (daily loss {loss_pct:.1f}% of the {limit:.0f}% limit).")
+    if market:
+        lines.append(market)
     lines.append("Needs your attention: " + ("none" if not attention else ""))
     lines += [f" • {a}" for a in attention]
     if tomorrow:

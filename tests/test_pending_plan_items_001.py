@@ -95,6 +95,7 @@ def _trades(n, pnl, strategy="KDA_AUTHORITY", direction="BUY", start=date(2026, 
 
 
 BOTH = {"up": True, "down": True, "sessions": 80}
+GOOD_EXCESS = [0.8, 1.2, 0.5, 1.6, 0.9, 1.1, 0.7, 1.4, 0.6, 1.0] * 3   # 30 trades, clearly positive
 
 
 def test_gate_is_not_ready_with_too_few_trades_and_too_little_time():
@@ -105,13 +106,23 @@ def test_gate_is_not_ready_with_too_few_trades_and_too_little_time():
 def test_gate_is_ready_when_every_criterion_holds():
     rows = _trades(70, 40.0) + _trades(40, 40.0, strategy="Selection_Engine", direction="SHORT") + _trades(
         10, 40.0, strategy="Momentum_Positional")
-    r = sg.evaluate(rows, today=date(2027, 3, 5), capital=50000, regimes=BOTH, recon_clean=True)
+    r = sg.evaluate(rows, today=date(2027, 3, 5), capital=50000, regimes=BOTH, recon_clean=True, excess=GOOD_EXCESS)
     assert r["verdict"] == "READY_FOR_OWNER_REVIEW", r["failing"]
+
+
+def test_gate_requires_beating_the_market_not_just_profit():
+    rows = _trades(70, 40.0) + _trades(40, 40.0, strategy="Selection_Engine", direction="SHORT")
+    base = dict(today=date(2027, 3, 5), capital=50000, regimes=BOTH, recon_clean=True)
+    assert "net_positive" not in sg.evaluate(rows, **base, excess=[-0.5, 0.1] * 15)["failing"]
+    for ex in ([-0.5, 0.1] * 15, [0.5, 0.2, 0.9] * 4, [], None):
+        r = sg.evaluate(rows, **base, excess=ex) if ex is not None else sg.evaluate(rows, **base, excess=None)
+        assert "beats_market" in r["failing"], ex
+    assert "beats_market" not in sg.evaluate(rows, **base, excess=GOOD_EXCESS)["failing"]
 
 
 def test_gate_blocks_on_each_single_failure():
     rows = _trades(70, 40.0) + _trades(40, 40.0, strategy="Selection_Engine", direction="SHORT")
-    base = dict(today=date(2027, 3, 5), capital=50000, regimes=BOTH, recon_clean=True)
+    base = dict(today=date(2027, 3, 5), capital=50000, regimes=BOTH, recon_clean=True, excess=GOOD_EXCESS)
     assert "regimes" in sg.evaluate(rows, **{**base, "regimes": {"up": True, "down": False, "sessions": 80}})["failing"]
     assert "regimes" in sg.evaluate(rows, **{**base, "regimes": None})["failing"]
     assert "reconciled" in sg.evaluate(rows, **{**base, "recon_clean": False})["failing"]
