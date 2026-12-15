@@ -94,6 +94,9 @@ ENABLE_CONSOLIDATED_DAILY_REPORT = os.getenv("ENABLE_CONSOLIDATED_DAILY_REPORT",
 # its 20-day average) the carry lane takes 60% of its normal number of new positions. Existing positions are
 # never closed by it. false restores the normal capacity.
 ENABLE_TREND_EXPOSURE_CAP = os.getenv("ENABLE_TREND_EXPOSURE_CAP", "true").lower() == "true"
+# Risk-state forecast (research_governance/market_context.py): stressed weeks (expected moves ~2x) block
+# short-volatility option structures. Rollback: ENABLE_RISK_STATE_GATES=false.
+ENABLE_RISK_STATE_GATES = os.getenv("ENABLE_RISK_STATE_GATES", "true").lower() == "true"
 # Broker holdings no tracked order accounts for are adopted under carry governance and exited by
 # carry expiry (execution_engine/order_manager.py::adopt_untracked_holdings). List any symbol that
 # is deliberately held outside this system (a manual long-term holding) to exempt it.

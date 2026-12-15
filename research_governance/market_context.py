@@ -62,6 +62,38 @@ def state_from_levels(levels: List[tuple]) -> Optional[Dict[str, Any]]:
             "above_ma20": last > ma20, "label": classify(ret20, last > ma20)}
 
 
+# Risk state (DTA-RISK-STATE-001). Direction of the market is not predictable from these data
+# (every feature has rank correlation ~0 with the next 5-session return), but the SIZE of the
+# next week's moves is: on 491 sessions, with thresholds fixed on the first half, the average
+# absolute 5-session index move was 1.4% with no flag and 3.3-3.6% with all three, in both
+# halves. This is a forecast of risk, not of direction.
+RV_STRESS = 1.25        # 10-session realised volatility of the index, % per day
+DD_STRESS = -4.3        # index below its 60-session high by more than this, %
+BREADTH_STRESS = 0.40   # share of stocks above their own 50-session average
+
+
+def risk_from_levels(levels: List[tuple], closes: Dict[str, Dict[str, float]]) -> Optional[Dict[str, Any]]:
+    """CALM (0 flags) / NORMAL (1) / STRESSED (2+). None when there is too little history."""
+    if len(levels) < 61:
+        return None
+    vals = [v for _, v in levels]
+    rets = [(vals[i] / vals[i - 1] - 1) * 100 for i in range(len(vals) - 10, len(vals))]
+    mean = sum(rets) / len(rets)
+    rv = (sum((x - mean) ** 2 for x in rets) / len(rets)) ** 0.5
+    dd = (vals[-1] / max(vals[-60:]) - 1) * 100
+    above = total = 0
+    for per in closes.values():
+        px = [per[d] for d, _ in levels[-50:] if d in per]
+        if len(px) >= 40 and levels[-1][0] in per:
+            total += 1
+            above += per[levels[-1][0]] > sum(px) / len(px)
+    breadth = above / total if total >= 100 else None
+    flags = (rv > RV_STRESS) + (dd < DD_STRESS) + (breadth is not None and breadth < BREADTH_STRESS)
+    return {"state": "CALM" if flags == 0 else "NORMAL" if flags == 1 else "STRESSED", "flags": int(flags),
+            "rv10_pct": round(rv, 2), "drawdown_pct": round(dd, 2),
+            "breadth50": round(breadth, 2) if breadth is not None else None}
+
+
 def market_state(db_path: str = DB_PATH, lookback_days: int = 120) -> Optional[Dict[str, Any]]:
     try:
         import sqlite3
@@ -82,7 +114,11 @@ def market_state(db_path: str = DB_PATH, lookback_days: int = 120) -> Optional[D
                     closes.setdefault(s, {})[d] = c
         finally:
             con.close()
-        return state_from_levels(index_levels(closes))
+        levels = index_levels(closes)
+        state = state_from_levels(levels)
+        if state is not None:
+            state["risk"] = risk_from_levels(levels, closes)
+        return state
     except Exception as exc:
         log.debug("[MarketContext] unavailable: %s", exc)
         return None
@@ -108,11 +144,23 @@ def cached_state(today: Optional[str] = None, max_age_s: float = 3600.0) -> Opti
 
 
 def exposure_cap(base_positions: int, state: Optional[Dict[str, Any]]) -> int:
-    """Carry-lane capacity for new entries. Normal in UP/RANGE; 60% (never below 1) in a downtrend.
-    Open positions are never closed by this; it only limits how many new ones are added."""
-    if state and state.get("label") == "DOWN":
+    """Carry-lane capacity for new entries. Normal in UP/RANGE; 60% (never below 1) in a downtrend
+    or when the risk state is STRESSED (moves expected to be about twice as large, so the same
+    number of names carries more gap risk). Open positions are never closed by this."""
+    if state and (state.get("label") == "DOWN" or (state.get("risk") or {}).get("state") == "STRESSED"):
         return max(1, int(round(base_positions * DOWN_CAP_SHARE)))
     return base_positions
+
+
+def is_stressed() -> bool:
+    """True when the forecast says the next week's moves will be unusually large. Fails open (False)."""
+    try:
+        import config
+        if not getattr(config, "ENABLE_RISK_STATE_GATES", True):
+            return False
+        return ((cached_state() or {}).get("risk") or {}).get("state") == "STRESSED"
+    except Exception:
+        return False
 
 
 def trend_position_cap(base_positions: int) -> int:
@@ -123,7 +171,7 @@ def trend_position_cap(base_positions: int) -> int:
             return base_positions
         cap = exposure_cap(base_positions, cached_state())
         if cap != base_positions:
-            log.warning("[TrendExposure] downtrend: new-carry capacity %d -> %d", base_positions, cap)
+            log.warning("[TrendExposure] downtrend or stressed market: new-carry capacity %d -> %d", base_positions, cap)
         return cap
     except Exception:
         return base_positions
@@ -161,6 +209,10 @@ def record_daily(day: Optional[str] = None, path: str = LEDGER, base_positions: 
                 row = {"date": day, "label": st["label"], "ret20_pct": st["ret20_pct"],
                        "system_view": sysv, "system_label": SYSTEM_VIEW_TO_LABEL.get(str(sysv)),
                        "cap": exposure_cap(base_positions, st), "base_cap": base_positions}
+                rk = st.get("risk") or {}
+                row.update({"risk_state": rk.get("state"), "risk_flags": rk.get("flags"),
+                            "rv10_pct": rk.get("rv10_pct"), "drawdown_pct": rk.get("drawdown_pct"),
+                            "breadth50": rk.get("breadth50")})
                 os.makedirs(os.path.dirname(path), exist_ok=True)
                 with open(path, "a", encoding="utf-8") as fh:
                     fh.write(json.dumps(row) + "\n")
@@ -181,4 +233,47 @@ def describe(state: Optional[Dict[str, Any]]) -> str:
             f"({'above' if state['above_ma20'] else 'below'} its 20-day average).")
     if state["label"] == "UP":
         text += " Profits in an uptrend are not proof of skill."
+    rk = state.get("risk")
+    if rk:
+        text += {"CALM": " Risk: calm, moves of about 1.4% a week are normal.",
+                 "NORMAL": " Risk: normal.",
+                 "STRESSED": " Risk: stressed, weekly moves are likely to be about twice as large; "
+                             "fewer new positions and no short-volatility option trades."}[rk["state"]]
     return text
+
+
+def forward_check(path: str = LEDGER) -> Dict[str, Any]:
+    """Mean absolute next-5-session index move by recorded risk state, for ledger days that now have 5 sessions
+    after them. Measures whether the forecast keeps working on new data. Never raises."""
+    try:
+        import json
+        rows = [json.loads(x) for x in open(path, encoding="utf-8") if x.strip()] if os.path.exists(path) else []
+        rows = [r for r in rows if r.get("risk_state")]
+        if not rows:
+            return {}
+        import sqlite3
+        con = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+        try:
+            syms = [r[0] for r in con.execute(
+                "SELECT symbol FROM (SELECT symbol, AVG(close*volume) v FROM ohlcv_daily WHERE trade_date >= date('now','-60 day') "
+                "AND symbol NOT LIKE '^%' GROUP BY symbol HAVING COUNT(*) >= 30) ORDER BY v DESC LIMIT ?", (UNIVERSE,))]
+            ph = ",".join("?" * len(syms))
+            closes: Dict[str, Dict[str, float]] = {}
+            first = min(r["date"] for r in rows)
+            for s, d, c in con.execute(f"SELECT symbol, trade_date, close FROM ohlcv_daily WHERE symbol IN ({ph}) AND trade_date >= ?",
+                                       syms + [first]):
+                if c and c > 0:
+                    closes.setdefault(s, {})[d] = c
+        finally:
+            con.close()
+        lv = index_levels(closes)
+        pos = {d: i for i, (d, _) in enumerate(lv)}
+        out: Dict[str, List[float]] = {}
+        for r in rows:
+            i = pos.get(r["date"])
+            if i is not None and i + 5 < len(lv):
+                out.setdefault(r["risk_state"], []).append(abs(lv[i + 5][1] / lv[i][1] - 1) * 100)
+        return {k: {"n": len(v), "mean_abs_move_5d_pct": round(sum(v) / len(v), 2)} for k, v in out.items()}
+    except Exception as exc:
+        log.debug("[RiskForward] failed: %s", exc)
+        return {}

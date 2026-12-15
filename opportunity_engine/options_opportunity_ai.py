@@ -422,6 +422,15 @@ class OptionsOpportunityAI:
             return "Bear_Put_Spread"
 
         if regime in (RegimeLabel.RANGE_MARKET, RegimeLabel.VOLATILE):
+            # Iron condor sells volatility: it loses when the index moves more than expected.
+            # In a stressed week moves are about twice as large (market_context.risk_from_levels).
+            try:
+                from research_governance.market_context import is_stressed
+                if is_stressed():
+                    log.info("[OptionsOpportunityAI] %s: stressed market, no short-volatility structure.", chain.symbol)
+                    return None
+            except Exception:
+                pass
             if ivr >= IVR_SELL_THRESHOLD:
                 return "Iron_Condor_Range"
             if regime == RegimeLabel.RANGE_MARKET:

@@ -8170,8 +8170,11 @@ class MasterOrchestrator:
             _dq_rec()
             from research_governance.event_day_rule import record_daily as _evd_rec
             _evd = _evd_rec()
-            from research_governance.market_context import record_daily as _trend_rec
+            from research_governance.market_context import record_daily as _trend_rec, forward_check as _rk_fwd
             _tr = _trend_rec()
+            _rkf = _rk_fwd()
+            if _rkf:
+                log.info("[RiskForecast] mean |next-5-session move| by recorded state: %s", _rkf)
             if _tr.get("scored"):
                 log.info("[TrendLedger] system regime view agrees with the independent trend label on %s of %d days",
                          _tr.get("agreement"), _tr["scored"])
