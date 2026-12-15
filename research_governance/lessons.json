@@ -90,6 +90,24 @@
       "lesson": "Never rewrite repository files with PowerShell 5.1 Get-Content/Set-Content: it reads UTF-8 as ANSI and corrupts non-ASCII characters (899 lines in one file). Use the edit tool and check git diff --stat after any scripted change.",
       "evidence": "order_manager.py diff jumped to 899 changed lines after a one-line replace; restored from git.",
       "action": "Rule recorded in the running log."
+    },
+    {
+      "id": "L-2026-12-15-01", "date": "2026-12-15", "area": "exits",
+      "lesson": "The EARLY_LOSS exit is protective, not a leak: holding those positions to their original stop would have lost more. The weakness is entry quality, since 32 of 42 such trades went on to hit the full stop.",
+      "evidence": "42 live EARLY_LOSS exits since 8 Oct (journal + ohlcv_daily): actual -Rs2,750; holding to original stop/target for up to 5 sessions -Rs3,046; 32 hit the stop, 1 the target, 9 neither; price 5 sessions after exit is -Rs82 in total versus the exit price.",
+      "action": "Leave EARLY_LOSS as is. Look for an entry-time predictor instead; do not tune the exit."
+    },
+    {
+      "id": "L-2026-12-15-02", "date": "2026-12-15", "area": "entries",
+      "lesson": "Market direction at entry time looks predictive of KDA/mean-reversion carry outcomes but is not stable: the effect is entirely in the older half.",
+      "evidence": "51 closed longs since 8 Oct, equal-weight top-120 liquid names from prior close to entry time (5-minute store): Spearman with R +0.30 (t about 2.2); weak-market entries older half -0.73R (n 14), newer half +0.04R (n 15). Trades cluster by day, so the effective sample is smaller.",
+      "action": "Not made a gate. Re-test at 100+ closed longs with day-clustered statistics; a weak-market veto would need owner approval."
+    },
+    {
+      "id": "L-2026-12-15-03", "date": "2026-12-15", "area": "operations",
+      "lesson": "Check container memory against its limit, not only for errors: the live process sat at 2.9 of 3 GiB after three days with no error logged. An out-of-memory kill happens without warning.",
+      "evidence": "cgroup memory.current 2.99 GB of 3.22 GB, anon 2.93 GB; process RSS 2.9 GB; growth about 0.3 GB between 43 h and 94 h of uptime; host has 4 GB free.",
+      "action": "Limit raised to 4 g; system_monitor/memory_guard.py logs usage every 5 minutes and trims freed heap above 75%. Leak source still unidentified: compare the [Memory] log lines over a week."
     }
   ]
 }

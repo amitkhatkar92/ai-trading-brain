@@ -29,8 +29,9 @@ services:
       - TZ=Asia/Kolkata  # IST — all schedule times are in IST
       - RUNNING_IN_DOCKER=1  # Required — main.py exits if this is absent
     
-    # Resource limits — 3 g headroom for KEL rebuild, AMLS, and research ops
-    mem_limit: 3g
+    # Resource limits — 4 g (was 3 g: the live process reached 2.9 g after three days; the host has 7.9 g
+    # and the dashboard uses ~0.1 g). system_monitor/memory_guard.py logs usage every 5 minutes.
+    mem_limit: 4g
     cpus: '1.0'
 
     # File descriptor limit — default ulimit of 1024 is exhausted by yfinance's

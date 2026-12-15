@@ -9821,6 +9821,11 @@ class MasterOrchestrator:
                     _heartbeat_counter = 0
                     log.info("[Scheduler] SYSTEM LOOP ACTIVE — heartbeat OK")
                     try:
+                        from system_monitor.memory_guard import sample as _mem_sample
+                        _mem_sample()
+                    except Exception:
+                        pass
+                    try:
                         self.bus.publish(SystemEvent(
                             event_type=EventType.SYSTEM_HEARTBEAT,
                             source_agent="MasterOrchestrator",
