@@ -88,6 +88,91 @@ def market_state(db_path: str = DB_PATH, lookback_days: int = 120) -> Optional[D
         return None
 
 
+_CACHE: Dict[str, Any] = {"day": None, "state": None, "at": 0.0}
+DOWN_CAP_SHARE = 0.6        # in a downtrend the carry lane may hold 60% of its normal positions
+LEDGER = os.path.join("data", "research_governance", "trend_ledger.jsonl")
+SYSTEM_VIEW_TO_LABEL = {"bull_trend": "UP", "range_market": "RANGE", "bear_market": "DOWN", "volatile": "RANGE",
+                        "volatile_market": "RANGE", "bear_trend": "DOWN"}
+
+
+def cached_state(today: Optional[str] = None, max_age_s: float = 3600.0) -> Optional[Dict[str, Any]]:
+    """Market state, recomputed at most once per hour (the underlying data is daily)."""
+    import time
+    from datetime import date as _d
+    day = today or _d.today().isoformat()
+    if _CACHE["day"] == day and time.time() - _CACHE["at"] < max_age_s and _CACHE["state"] is not None:
+        return _CACHE["state"]
+    st = market_state()
+    _CACHE.update({"day": day, "state": st, "at": time.time()})
+    return st
+
+
+def exposure_cap(base_positions: int, state: Optional[Dict[str, Any]]) -> int:
+    """Carry-lane capacity for new entries. Normal in UP/RANGE; 60% (never below 1) in a downtrend.
+    Open positions are never closed by this; it only limits how many new ones are added."""
+    if state and state.get("label") == "DOWN":
+        return max(1, int(round(base_positions * DOWN_CAP_SHARE)))
+    return base_positions
+
+
+def trend_position_cap(base_positions: int) -> int:
+    """Used by the orchestrator. Fails open to the normal capacity; ENABLE_TREND_EXPOSURE_CAP=false switches it off."""
+    try:
+        import config
+        if not getattr(config, "ENABLE_TREND_EXPOSURE_CAP", True):
+            return base_positions
+        cap = exposure_cap(base_positions, cached_state())
+        if cap != base_positions:
+            log.warning("[TrendExposure] downtrend: new-carry capacity %d -> %d", base_positions, cap)
+        return cap
+    except Exception:
+        return base_positions
+
+
+def _system_view(path: str = os.path.join("data", "regime_probability_history.json"), day: Optional[str] = None) -> Optional[str]:
+    try:
+        import json
+        with open(path, encoding="utf-8") as fh:
+            hist = json.load(fh)
+        rows = [r for r in hist if (day is None or str(r.get("ts", ""))[:10] == day)]
+        return (rows[-1].get("probabilities") or {}).get("dominant") if rows else None
+    except Exception:
+        return None
+
+
+def record_daily(day: Optional[str] = None, path: str = LEDGER, base_positions: Optional[int] = None) -> Dict[str, Any]:
+    """One line per day: independent trend label, what the system's own regime model said, the capacity applied.
+    Returns the running agreement between the two. Never raises."""
+    try:
+        import json
+        from datetime import date as _d
+        day = day or _d.today().isoformat()
+        rows = []
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as fh:
+                rows = [json.loads(x) for x in fh if x.strip()]
+        if not any(r.get("date") == day for r in rows):
+            st = market_state()
+            if st:
+                if base_positions is None:
+                    import config
+                    base_positions = int(config.MAX_POSITIONS)
+                sysv = _system_view(day=day)
+                row = {"date": day, "label": st["label"], "ret20_pct": st["ret20_pct"],
+                       "system_view": sysv, "system_label": SYSTEM_VIEW_TO_LABEL.get(str(sysv)),
+                       "cap": exposure_cap(base_positions, st), "base_cap": base_positions}
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(row) + "\n")
+                rows.append(row)
+        scored = [r for r in rows if r.get("system_label")]
+        agree = sum(1 for r in scored if r["system_label"] == r["label"])
+        return {"days": len(rows), "scored": len(scored), "agreement": round(agree / len(scored), 2) if scored else None}
+    except Exception as exc:
+        log.debug("[TrendLedger] failed: %s", exc)
+        return {}
+
+
 def describe(state: Optional[Dict[str, Any]]) -> str:
     if not state:
         return ""

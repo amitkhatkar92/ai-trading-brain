@@ -90,6 +90,10 @@ ENABLE_SELECTION_ENGINE_GATE   = os.getenv("ENABLE_SELECTION_ENGINE_GATE", "true
 # DTA-MESSAGE-CLARITY-001: one short daily Telegram report instead of five overlapping end-of-day
 # messages (the detailed reports are still saved to data/logs). false restores the old messages.
 ENABLE_CONSOLIDATED_DAILY_REPORT = os.getenv("ENABLE_CONSOLIDATED_DAILY_REPORT", "true").lower() == "true"
+# DTA-TREND-EXPOSURE-001: in a measured downtrend (equal-weight liquid index down >2% over 20 sessions and below
+# its 20-day average) the carry lane takes 60% of its normal number of new positions. Existing positions are
+# never closed by it. false restores the normal capacity.
+ENABLE_TREND_EXPOSURE_CAP = os.getenv("ENABLE_TREND_EXPOSURE_CAP", "true").lower() == "true"
 # Broker holdings no tracked order accounts for are adopted under carry governance and exited by
 # carry expiry (execution_engine/order_manager.py::adopt_untracked_holdings). List any symbol that
 # is deliberately held outside this system (a manual long-term holding) to exempt it.

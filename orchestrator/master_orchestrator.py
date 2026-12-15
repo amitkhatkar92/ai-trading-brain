@@ -2180,6 +2180,9 @@ class MasterOrchestrator:
             # number of currently-available slots.
             if _approved_decisions:
                 from config import MAX_POSITIONS as _exec_max_positions
+                # DTA-TREND-EXPOSURE-001: fewer new carries in a downtrend (see research_governance/market_context.py)
+                from research_governance.market_context import trend_position_cap as _trend_cap
+                _exec_max_positions = _trend_cap(_exec_max_positions)
                 from config import ENABLE_LATE_POSITION_CAP as _enable_late_cap
                 # DTA-SELECTION-ENGINE-001: the engine's intraday positions have their own
                 # lane (LANE_MAX_POSITIONS) and do not use up, or wait on, the carry slots.
@@ -8167,6 +8170,11 @@ class MasterOrchestrator:
             _dq_rec()
             from research_governance.event_day_rule import record_daily as _evd_rec
             _evd = _evd_rec()
+            from research_governance.market_context import record_daily as _trend_rec
+            _tr = _trend_rec()
+            if _tr.get("scored"):
+                log.info("[TrendLedger] system regime view agrees with the independent trend label on %s of %d days",
+                         _tr.get("agreement"), _tr["scored"])
             if _evd.get("would_block_n") or _evd.get("open_carry_n"):
                 log.info("[EventDayRule] %s", _evd)
             from shadow_bench.bench import run_daily as _sb_run
