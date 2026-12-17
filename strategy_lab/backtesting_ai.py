@@ -293,86 +293,27 @@ class BacktestingAI:
             if getattr(signal, "selection_engine", False) or getattr(signal, "positional_sleeve", False):
                 approved_signals.append(signal)
                 continue
-            # ── Cycle-cache hit ───────────────────────────────────────────────
+            # DTA-REAL-BACKTEST-001: the former score came from a random generator seeded by the strategy name and
+            # added a fabricated +0.5 x Sharpe to every passing signal's confidence. The gate now uses the real
+            # replay of the setup on price history (strategy_lab/real_replay.py): reject only when it is CLEARLY
+            # bad; strategies without a replay (options, arbitrage, knowledge-referred...) pass through. No boost.
             if signal.strategy_name in _cycle_cache:
-                cached_score, cached_boost, cached_approved = _cycle_cache[signal.strategy_name]
-                if cached_approved:
-                    signal.confidence = min(10.0, signal.confidence + cached_boost)
+                if _cycle_cache[signal.strategy_name][2]:
                     approved_signals.append(signal)
-                # (rejected signals are simply skipped — no log spam)
                 continue
-
-            result = self._get_result(signal.strategy_name)
-            if result is None:
-                log.warning("[BacktestingAI] No backtest data for '%s' — allowing through.",
-                            signal.strategy_name)
+            try:
+                from strategy_lab.real_replay import strategy_verdict
+                from research_governance.evidence_policy import BAD
+                _verdict = strategy_verdict(signal.strategy_name)
+            except Exception:
+                _verdict, BAD = None, "CLEARLY_BAD"
+            if _verdict == BAD:
+                log.info("[BacktestingAI] %s rejected | real replay of the setup is clearly negative after costs",
+                         signal.strategy_name)
+                _cycle_cache[signal.strategy_name] = (0, 0.0, False)
+            else:
                 approved_signals.append(signal)
                 _cycle_cache[signal.strategy_name] = (0, 0.0, True)
-                continue
-            
-            # ── ADD SAFE DEFAULTS FOR RESULT ATTRIBUTES ───────────────────────────────
-            # Protect against None or missing attributes that would cause validation to fail
-            win_rate = getattr(result, "win_rate", 0.5) or 0.5
-            drawdown = getattr(result, "max_drawdown", 0.1) or 0.1
-            wf = getattr(result, "wf_consistency", 0.5) or 0.5
-            overfit = getattr(result, "overfitting_ratio", 1.0) or 1.0
-            xmkt = getattr(result, "cross_market_pass_rate", 0.3) or 0.3
-            expectancy = getattr(result, "expectancy", 0.001) or 0.001
-            sharpe = getattr(result, "sharpe", 1.5) or 1.5
-            
-            log.debug("[BacktestingAI] %s | WR=%.1f%% | DD=%.1f%% | WF=%.1f%% | "
-                     "OF=%.2f | XMKT=%.1f%% | EXP=%.3f%% | Sharpe=%.2f",
-                     signal.strategy_name, win_rate*100, drawdown*100, wf*100,
-                     overfit, xmkt*100, expectancy*100, sharpe)
-            
-            score = 0
-            score_details = []
-            
-            # 1. Win rate check
-            if win_rate >= MIN_WIN_RATE:
-                score += 1
-                score_details.append(f"WR{win_rate:.0%}")
-            
-            # 2. Expectancy check
-            if expectancy >= MIN_EXPECTANCY:
-                score += 1
-                score_details.append(f"Exp{expectancy:.3%}")
-            
-            # 3. Drawdown check
-            if drawdown <= MAX_DRAWDOWN:
-                score += 1
-                score_details.append(f"DD{drawdown:.0%}")
-            
-            # 4. WF consistency check
-            if wf >= MIN_WF_CONSISTENCY:
-                score += 1
-                score_details.append(f"WF{wf:.0%}")
-            
-            # 5. Cross-market check
-            xmkt_threshold = STRATEGY_XMKT_OVERRIDE.get(result.strategy_name, DEFAULT_XMKT_THRESHOLD)
-            if xmkt >= xmkt_threshold:
-                score += 1
-                score_details.append(f"XMkt{xmkt:.0%}")
-            
-            # 6. Overfitting check
-            if overfit <= MAX_OVERFITTING_RATIO:
-                score += 1
-                score_details.append(f"OvFit{overfit:.2f}")
-            
-            log.debug("[BacktestingAI] %s | score=%d/6 | %s",
-                     signal.strategy_name, score, ",".join(score_details))
-            log.info("[BacktestingAI] Backtest Threshold Applied: %.1f | Score: %d | %s",
-                     _threshold, score, signal.strategy_name)
-
-            if score >= _threshold:
-                boost = (0.5 * sharpe) / max(overfit, 1.0)
-                signal.confidence = min(10.0, signal.confidence + round(boost, 2))
-                approved_signals.append(signal)
-                _cycle_cache[signal.strategy_name] = (score, round(boost, 2), True)
-            else:
-                log.info("[BacktestingAI] %s rejected | score=%d/6 below threshold %.1f",
-                         signal.strategy_name, score, _threshold)
-                _cycle_cache[signal.strategy_name] = (score, 0.0, False)
 
         log.info("[BacktestingAI] Signals passed: %d / %d",
                  len(approved_signals), len(signals))

@@ -5840,6 +5840,15 @@ class MasterOrchestrator:
         except Exception as _rb_exc:
             log.warning("[RankBench] failed (non-critical): %s", _rb_exc)
 
+        # Real replay of each equity setup on price history, read by the StrategyLab backtest gate.
+        try:
+            from strategy_lab.real_replay import run_daily as _rr_run
+            _rr = _rr_run()
+            if _rr.get("results"):
+                log.info("[RealReplay] verdicts: %s", {k: v["verdict"] for k, v in _rr["results"].items()})
+        except Exception as _rr_exc:
+            log.warning("[RealReplay] failed (non-critical): %s", _rr_exc)
+
     def _run_options_iv_snapshot(self) -> None:
         """DTA-OPTIONS-IV-001: after the close, log the ATM straddle and implied vol of a liquid F&O set
         and resolve matured snapshots. Read-only research; background thread; one chain call per 3 s
