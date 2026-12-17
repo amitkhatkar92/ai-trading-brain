@@ -106,7 +106,11 @@ class ValidationReportBuilder:
             monte_carlo, sensitivity, regime,
         )
 
-        weighted_score = sum(s.score * s.weight for s in stage_scores)
+        # Stages that were not run (too little evidence) do not count as zeros: the score is the weighted
+        # average of the stages that ran.
+        ran = [s for s in stage_scores if not s.detail.startswith("Not run")]
+        weight_sum = sum(s.weight for s in ran)
+        weighted_score = sum(s.score * s.weight for s in ran) / weight_sum if weight_sum else 0.0
         overall        = round(weighted_score, 1)
 
         critical_passed = all(

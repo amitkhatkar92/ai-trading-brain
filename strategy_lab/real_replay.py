@@ -102,16 +102,23 @@ def replay(db_path: str = DB_PATH) -> Dict[str, Any]:
         return _replay(db_path)
 
 
-def _replay(db_path: str) -> Dict[str, Any]:
+def _context(db_path: str) -> Optional[Dict[str, Any]]:
+    """Price panel, indicators and the four setup masks. Shared by the daily replay and by StrategyEvolutionAI."""
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")          # all-NaN slices (stocks without history yet) are expected
+        return _build_context(db_path)
+
+
+def _build_context(db_path: str) -> Optional[Dict[str, Any]]:
     import numpy as np
-    from research_governance.evidence_policy import mean_verdict, UNDECIDED
     p = _panel(db_path)
     if p is None:
-        return {}
+        return None
     dates, H, L, C, V = p
     T, N = C.shape
     if T < 120:
-        return {}
+        return None
     prev = np.vstack([np.full((1, N), np.nan), C[:-1]])
     TR = np.fmax(H - L, np.fmax(np.abs(H - prev), np.abs(L - prev)))
     ATR = np.full((T, N), np.nan)
@@ -133,42 +140,68 @@ def _replay(db_path: str) -> Dict[str, Any]:
         "pullback": base & (C >= lo20 * 0.97) & (C <= lo20 * 1.04) & (R >= 38) & (R <= 56) & (VR >= 1.2),
         "bounce": base & (R <= 45) & (C <= lo20 * 1.02),
     }
-    fwd = np.full((T, N), np.nan)
-    fwd[:-HOLD] = C[HOLD:] / C[:-HOLD] - 1
-    univ = np.nanmean(np.where(np.abs(fwd) < 0.3, fwd, np.nan), axis=1)     # equal-weight universe, same window
+    return {"dates": dates, "H": H, "L": L, "C": C, "V": V, "ATR": ATR, "R": R, "VR": VR, "setups": setups,
+            "T": T, "N": N, "_univ": {}}
 
+
+def simulate(ctx: Dict[str, Any], mask, tgt_r: float, stop_atr: float = STOP_ATR, hold: int = HOLD,
+             stop_pct: Optional[float] = None, t_from: int = 30, t_to: Optional[int] = None):
+    """Replay every entry in `mask` (T x N booleans). Returns (entries, per-entry-date mean net excess in %).
+    Stop is stop_atr x ATR, or stop_pct of the entry price when given; early exits are ignored (as in the live design)."""
+    import numpy as np
+    H, L, C, ATR, T = ctx["H"], ctx["L"], ctx["C"], ctx["ATR"], ctx["T"]
+    if hold not in ctx["_univ"]:
+        fwd = np.full(C.shape, np.nan)
+        fwd[:-hold] = C[hold:] / C[:-hold] - 1
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")     # dates with no valid forward return are expected
+            ctx["_univ"][hold] = np.nanmean(np.where(np.abs(fwd) < 0.3, fwd, np.nan), axis=1)   # equal-weight universe, same window
+    univ = ctx["_univ"][hold]
+    hi_t = T if t_to is None else t_to
+    by_day: Dict[int, List[float]] = {}
+    n_entries = 0
+    tt, jj = np.where(mask)
+    for t, j in zip(tt, jj):
+        if t < t_from or t >= hi_t or t + hold >= T or np.isnan(univ[t]):
+            continue
+        e, a = C[t, j], ATR[t, j]
+        risk = stop_pct * e if stop_pct else stop_atr * a
+        if not risk or np.isnan(risk):
+            continue
+        stop, tgt = e - risk, e + tgt_r * risk
+        px = None
+        for k in range(1, hold + 1):
+            h, l_ = H[t + k, j], L[t + k, j]
+            if np.isnan(h) or np.isnan(l_):
+                px = None
+                break
+            if l_ <= stop:
+                px = stop
+                break
+            if h >= tgt:
+                px = tgt
+                break
+        else:
+            px = C[t + hold, j]
+        if px is None or np.isnan(px):
+            continue
+        by_day.setdefault(int(t), []).append((px / e - 1) - univ[t] - COST)
+        n_entries += 1
+    return n_entries, [float(np.mean(v)) * 100 for v in by_day.values()]
+
+
+def _replay(db_path: str) -> Dict[str, Any]:
+    import numpy as np
+    from research_governance.evidence_policy import mean_verdict, UNDECIDED
+    ctx = _context(db_path)
+    if ctx is None:
+        return {}
     out: Dict[str, Any] = {}
     cache: Dict[str, Any] = {}
     for name, (key, tgt_r) in SETUPS.items():
         if key not in cache:
-            by_day: Dict[int, List[float]] = {}
-            n_entries = 0
-            tt, jj = np.where(setups[key])
-            for t, j in zip(tt, jj):
-                if t < 30 or t + HOLD >= T or np.isnan(univ[t]):
-                    continue
-                e, a = C[t, j], ATR[t, j]
-                risk = STOP_ATR * a
-                stop, tgt = e - risk, e + tgt_r * risk
-                px = None
-                for k in range(1, HOLD + 1):
-                    h, l_ = H[t + k, j], L[t + k, j]
-                    if np.isnan(h) or np.isnan(l_):
-                        px = None
-                        break
-                    if l_ <= stop:
-                        px = stop
-                        break
-                    if h >= tgt:
-                        px = tgt
-                        break
-                else:
-                    px = C[t + HOLD, j]
-                if px is None or np.isnan(px):
-                    continue
-                by_day.setdefault(int(t), []).append((px / e - 1) - univ[t] - COST)
-                n_entries += 1
-            days = [float(np.mean(v)) * 100 for v in by_day.values()]
+            n_entries, days = simulate(ctx, ctx["setups"][key], tgt_r)
             cache[key] = {"entries": n_entries, "days": len(days), "mean_net_excess_pct": round(float(np.mean(days)), 3) if days else None,
                           "verdict": mean_verdict(days, 0.0, MIN_DAYS) if len(days) >= MIN_DAYS else UNDECIDED}
         out[name] = {**cache[key], "setup": key}

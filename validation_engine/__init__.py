@@ -4,12 +4,14 @@ Validation Engine
 Institutional-grade multi-stage strategy validation pipeline.
 
 Stages:
-  1. IS / OOS Backtest         — BacktestEngine
-  2. Walk-Forward Analysis     — WalkForwardAnalyzer
-  3. Cross-Market Validation   — CrossMarketValidator
-  4. Monte Carlo Simulation    — MonteCarloSimulator
-  5. Parameter Sensitivity     — ParameterSensitivityAnalyzer
-  6. Regime Robustness         — RegimeRobustnessTester
+  1. IS / OOS Backtest         — BacktestEngine            (split of the real P&L series)
+  2. Walk-Forward Analysis     — WalkForwardAnalyzer       (folds of the real P&L series)
+  3. Segments                  — real_evidence.segment_result   (real P&L by sleeve)
+  4. Monte Carlo Simulation    — MonteCarloSimulator       (bootstrap of the real trades)
+  5. Stability                 — real_evidence.stability_result (leave-out checks)
+  6. Regimes                   — real_evidence.regime_result    (real P&L by market state)
+Stages 3, 5, 6 used to re-scale the same P&L list with invented constants; they now use only real records
+and are not run (excluded from the score) when there is too little evidence. See real_evidence.py.
 
 Usage::
     from validation_engine import ValidationEngine
@@ -96,17 +98,20 @@ class ValidationEngine:
         capital:        float = 1_000_000,
         param_grids:    Optional[list[ParamGrid]] = None,
         print_report:   bool  = True,
+        records:        Optional[list[dict]] = None,
     ) -> ValidationReport:
         """
-        Run the full 6-stage validation pipeline.
+        Run the validation pipeline.
 
         Parameters
         ----------
         strategy_name : Human-readable strategy label
         pnl_series    : List of per-trade P&L values (₹)
         capital       : Total deployed capital (₹)
-        param_grids   : Optional list of ParamGrid for sensitivity analysis
+        param_grids   : Unused (kept for compatibility; the simulated sensitivity stage was removed)
         print_report  : Whether to print the final report to stdout
+        records       : Real trade records ({trading_date, pnl, strategy, direction}); enables the
+                        segment, regime and stability stages. Without them those stages are not run.
 
         Returns
         -------
@@ -149,12 +154,17 @@ class ValidationEngine:
         except Exception as exc:
             log.error("[ValidationEngine] Stage 2 WalkForwardAnalyzer failed: %s", exc)
 
-        # ─ Stage 3: Cross-Market ─────────────────────────────────────────
+        # ─ Stages 3, 5, 6: evidence from the real trade records (DTA-REAL-VALIDATION-001) ─
+        # The former versions re-scaled the same P&L list with invented constants ("markets", "parameter
+        # steps", "regimes"); they are no longer run. Without records these stages are NOT RUN, not faked.
         cm: Optional[CrossMarketResult] = None
-        try:
-            cm = self._cross_mkt.run(strategy_name, pnl_series, capital)
-        except Exception as exc:
-            log.error("[ValidationEngine] Stage 3 CrossMarketValidator failed: %s", exc)
+        ps: Optional[SensitivityResult] = None
+        rr: Optional[RegimeRobustnessResult] = None
+        if records:
+            from . import real_evidence
+            cm = real_evidence.segment_result(strategy_name, records, capital)
+            ps = real_evidence.stability_result(strategy_name, records)
+            rr = real_evidence.regime_result(strategy_name, records, capital)
 
         # ─ Stage 4: Monte Carlo ──────────────────────────────────────────
         mc: Optional[MonteCarloResult] = None
@@ -162,22 +172,6 @@ class ValidationEngine:
             mc = self._monte_carlo.run(strategy_name, pnl_series, capital)
         except Exception as exc:
             log.error("[ValidationEngine] Stage 4 MonteCarloSimulator failed: %s", exc)
-
-        # ─ Stage 5: Parameter Sensitivity ───────────────────────────────
-        ps: Optional[SensitivityResult] = None
-        try:
-            ps = self._sensitivity.run(
-                strategy_name, pnl_series, capital, param_grids)
-        except Exception as exc:
-            log.error("[ValidationEngine] Stage 5 ParameterSensitivity failed: %s", exc)
-
-        # ─ Stage 6: Regime Robustness ────────────────────────────────────
-        rr: Optional[RegimeRobustnessResult] = None
-        try:
-            rr = self._regime.run(strategy_name, pnl_series, capital)
-        except Exception as exc:
-            log.error("[ValidationEngine] Stage 6 RegimeRobustness failed: %s", exc)
-
         # ─ Build & print report ──────────────────────────────────────────
         report = self._builder.build(
             strategy_name, bt, wf, cm, mc, ps, rr)

@@ -6696,15 +6696,18 @@ class MasterOrchestrator:
         # A single day with 30+ intraday trades must not unlock optimisation.
         log.info("── Layer 12: Strategy Validation ──")
         all_pnls = [getattr(t, "pnl", 0.0) for t in trades]
+        _val_records = None
         # `trades` holds only today's NEW closes (duplicate-protection, DTA-EOD-TRADE-REPROCESS-001), but the
         # validation needs the whole record: since that change the engine saw 0 trades every day and
         # recorded a 0/100 REJECTED verdict. Use the live journal's closes (housekeeping excluded).
         try:
             from research_governance import scorecard as _val_sc, sleeves as _val_sl
-            _journal_pnls = [float(r["pnl"]) for r in sorted(_val_sc._journal_rows(), key=lambda x: x["trading_date"])
-                             if r.get("strategy") not in _val_sl.EXCLUDED]
+            _journal_recs = sorted((r for r in _val_sc._journal_rows() if r.get("strategy") not in _val_sl.EXCLUDED),
+                                   key=lambda x: x["trading_date"])
+            _journal_pnls = [float(r["pnl"]) for r in _journal_recs]
             if len(_journal_pnls) >= len(all_pnls):
                 all_pnls = _journal_pnls
+                _val_records = _journal_recs       # real records feed the segment / regime / stability stages
         except Exception as _val_exc:
             log.debug("[ValidationEngine] journal pnl series unavailable: %s", _val_exc)
         _total_official = sum(
@@ -6716,6 +6719,7 @@ class MasterOrchestrator:
                 pnl_series=all_pnls,
                 capital=TOTAL_CAPITAL,
                 print_report=True,
+                records=_val_records,
             )
             try:
                 from validation_engine import record_validation_report

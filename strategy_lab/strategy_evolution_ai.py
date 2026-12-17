@@ -1,28 +1,25 @@
 """
 Strategy Evolution AI — Layer 4 Agent 2
 =========================================
-Uses a genetic algorithm to discover better strategy parameter combinations.
+Genetic search over a strategy's trade-design parameters, judged on REAL price history.
 
-For each base strategy (e.g. Breakout_Volume), the GA generates variants
-with different technical filter combinations:
+Audit 2026-12-17 (DTA-REAL-EVOLUTION-001): the original GA scored variants with a hand-written formula
+(reward a high target multiple and a tight stop: no data involved), sent the top five through BacktestingAI's
+random generator, and gave every approved variant a `confidence_modifier` of `0.5 x Sharpe` from that random
+score. Nothing in it measured a market. It ran only from the CLI (`main.py --evolve`), so its in-memory
+EVOLVED_PARAMS stayed empty in the live process.
 
-  Genes mutated per variant:
-    • lookback_days        — 10, 15, 20, 25, 30 …
-    • volume_ratio         — 1.5×, 2.0×, 2.5×, 3.0×
-    • use_rsi_filter       — True / False
-    • rsi_min / rsi_max    — entry RSI band
-    • stop_loss_pct        — 1% – 4%
-    • target_multiplier    — 1.5× – 4.0×
+Now (genes the replay can express: stop %, target multiple, volume-ratio floor, RSI band):
+  * fitness = mean net excess return (after costs, against the equal-weight universe) on the TRAIN part of the
+    price history (the first 70% of sessions) -- strategy_lab/real_replay.py;
+  * the five best variants are then replayed on the untouched LAST 30% (out of sample);
+  * a variant is approved only when its out-of-sample result is CLEARLY_GOOD (evidence policy) and its train
+    result is positive; approval carries NO confidence modifier (always 0.0).
+With ~60 variants tried, a variant clearing that bar is a lead for the shadow bench, not a trading rule. The
+`lookback_days` gene is kept for compatibility but the replay does not use it.
 
-After the GA, every elite variant is sent through the full
-BacktestingAI pipeline (WFT + OOS + Cross-market).  Variants that
-pass all quality gates are:
-  1. Named automatically     e.g. Breakout_Volume_RSI, Breakout_Volume_HiVol
-  2. Logged with a before/after comparison table
-  3. Persisted to data/evolved_strategies.json
-  4. Registered in _BACKTEST_CACHE so StrategyGeneratorAI can use them
-
-This runs on EOD or weekly basis (not every cycle).
+Approved variants are persisted to data/evolved_strategies.json and registered in EVOLVED_PARAMS.
+This runs on demand (not every cycle).
 """
 
 from __future__ import annotations
@@ -44,6 +41,9 @@ log = get_logger(__name__)
 EVOLVED_STRATEGIES_PATH = os.path.join(
     os.path.dirname(__file__), "..", "data", "evolved_strategies.json"
 )
+
+TRAIN_FRACTION = 0.70
+MIN_TRAIN_DAYS = 60            # entry dates a variant needs on the train part to have a fitness at all
 
 # Shared mutable parameter store (updated by evolution, read by StrategyGeneratorAI)
 EVOLVED_PARAMS: Dict[str, Dict[str, Any]] = {}
@@ -67,9 +67,12 @@ class StrategyVariant:
     variant_name:     str          = ""
     approved:         bool         = False
     cross_market_rate: float       = 0.0
-    wf_consistency:   float        = 0.0
-    overfitting_ratio: float       = 1.0
+    wf_consistency:   float        = 0.0   # share of the out-of-sample thirds with a positive mean
+    overfitting_ratio: float       = 1.0   # train mean / out-of-sample mean (>1 = worse out of sample)
     approved_at:      str          = ""
+    train_excess_pct: Optional[float] = None
+    oos_excess_pct:   Optional[float] = None
+    oos_verdict:      str          = ""
 
     def auto_name(self) -> str:
         """Generate a human-readable variant name from its active filters."""
@@ -103,42 +106,56 @@ class StrategyVariant:
             "wf_consistency":   self.wf_consistency,
             "overfitting_ratio":self.overfitting_ratio,
             "approved_at":      self.approved_at,
+            "train_excess_pct": self.train_excess_pct,
+            "oos_excess_pct":   self.oos_excess_pct,
+            "oos_verdict":      self.oos_verdict,
         }
 
 
 class StrategyEvolutionAI:
     """
-    Genetic algorithm–based strategy parameter optimiser.
+    Genetic search over trade-design parameters, judged on real price history (see module docstring).
 
     Main flow
     ---------
     run_evolution(strategy_name)
-      → generate 30 variants (population)
-      → evolve for 50 generations
-      → score by heuristic fitness
-      → take top-5 elite variants
-      → run each through BacktestingAI (full WFT + OOS + cross-market)
-      → print before/after table
-      → persist approved variants to disk
+      → build the price panel once (strategy_lab.real_replay)
+      → evolve `pop_size` variants for `generations`, fitness = TRAIN-period net excess return
+      → replay the top-5 on the held-out last 30% of sessions
+      → approve only a CLEARLY_GOOD out-of-sample result (no confidence modifier)
+      → print the comparison table, persist approved variants
     """
 
-    ELITE_SIZE        = 5    # How many elite variants get sent to BacktestingAI
+    ELITE_SIZE        = 5    # variants replayed out of sample
 
     def __init__(self):
         self.generations   = EVOLUTION_GENERATIONS
         self.pop_size      = EVOLUTION_POPULATION
         self.mutation_rate = 0.15
-        # Lazy-imported to avoid circular imports
-        self._backtesting_ai = None
+        self._ctx: Optional[Dict[str, Any]] = None
+        self._fit_cache: Dict[Tuple, Optional[float]] = {}
         log.info("[StrategyEvolutionAI] Initialised. Generations=%d Pop=%d",
                  self.generations, self.pop_size)
 
-    def _get_backtesting_ai(self):
-        if self._backtesting_ai is None:
-            from strategy_lab.backtesting_ai import BacktestingAI
-            self._backtesting_ai = BacktestingAI()
-        return self._backtesting_ai
+    def _setup_key(self, strategy_name: str) -> Optional[str]:
+        from strategy_lab.real_replay import SETUPS
+        entry = SETUPS.get(strategy_name)
+        return entry[0] if entry else None
 
+    def _variant_mask(self, v: StrategyVariant, key: str):
+        """The base setup's entries narrowed by the variant's volume floor and (optional) RSI band."""
+        ctx = self._ctx
+        mask = ctx["setups"][key] & (ctx["VR"] >= v.volume_ratio)
+        if v.use_rsi_filter:
+            mask = mask & (ctx["R"] >= v.rsi_min) & (ctx["R"] <= v.rsi_max)
+        return mask
+
+    def _replay_variant(self, v: StrategyVariant, key: str, part: str):
+        """(entries, per-date mean net excess %) for the variant on 'train' or 'test'."""
+        split = int(self._ctx["T"] * TRAIN_FRACTION)
+        from strategy_lab.real_replay import simulate
+        return simulate(self._ctx, self._variant_mask(v, key), tgt_r=v.target_multiplier, stop_pct=v.stop_loss_pct,
+                        t_from=30 if part == "train" else split, t_to=split if part == "train" else None)
     # ─────────────────────────────────────────────
     # PUBLIC
     # ─────────────────────────────────────────────
@@ -160,12 +177,30 @@ class StrategyEvolutionAI:
         Returns list of approved variants.
         """
         log.info("[StrategyEvolutionAI] ═══ Starting evolution: '%s' ═══", strategy_name)
+        import numpy as np
+        from research_governance.evidence_policy import mean_verdict, GOOD, UNDECIDED
+        from strategy_lab import real_replay as rr
 
-        # ── 1. Fetch base strategy backtest (the "before" benchmark) ─────
-        bt = self._get_backtesting_ai()
-        base_result = bt.run_full_backtest(strategy_name)
+        key = self._setup_key(strategy_name)
+        if key is None:
+            log.info("[StrategyEvolutionAI] '%s' has no daily-bar replay definition; nothing to evolve.", strategy_name)
+            return []
+        self._ctx = rr._context(rr.DB_PATH)
+        self._fit_cache = {}
+        if self._ctx is None:
+            log.warning("[StrategyEvolutionAI] no price history available; evolution skipped.")
+            return []
+        split = int(self._ctx["T"] * TRAIN_FRACTION)
 
-        # ── 2. Run GA ────────────────────────────────────────────────────
+        # ── 1. The "before" benchmark: the base setup with the live design, train and out of sample ─────
+        tgt0 = rr.SETUPS[strategy_name][1]
+        _, base_train = rr.simulate(self._ctx, self._ctx["setups"][key], tgt0, t_to=split)
+        _, base_oos = rr.simulate(self._ctx, self._ctx["setups"][key], tgt0, t_from=split)
+        base_info = {"train": round(float(np.mean(base_train)), 3) if base_train else None,
+                     "oos": round(float(np.mean(base_oos)), 3) if base_oos else None,
+                     "verdict": mean_verdict(base_oos, 0.0, rr.MIN_DAYS) if len(base_oos) >= rr.MIN_DAYS else UNDECIDED}
+
+        # ── 2. Run GA (fitness = train-period net excess) ────────────────
         population = self._init_population(strategy_name)
 
         for gen in range(self.generations):
@@ -179,14 +214,13 @@ class StrategyEvolutionAI:
 
             population = self._next_generation(elite_variants)
 
-        # Top-N go to full backtesting
         scored_final = sorted(
             [(v, self._evaluate(v)) for v in population],
             key=lambda x: x[1], reverse=True
         )
         top_variants = [v for v, _ in scored_final[:self.ELITE_SIZE]]
 
-        # ── 3. Backtest every elite variant ──────────────────────────────
+        # ── 3. Replay every elite variant on the held-out last 30% ───────
         approved: List[StrategyVariant] = []
         tested_names: set = set()
 
@@ -198,29 +232,31 @@ class StrategyEvolutionAI:
             tested_names.add(name)
             variant.variant_name = name
 
-            result = bt.backtest_variant(name, variant.to_dict())
-            variant.cross_market_rate = result.cross_market_pass_rate
-            variant.wf_consistency    = result.wf_consistency
-            variant.overfitting_ratio = result.overfitting_ratio
+            _, train_days = self._replay_variant(variant, key, "train")
+            _, oos_days = self._replay_variant(variant, key, "test")
+            variant.train_excess_pct = round(float(np.mean(train_days)), 3) if train_days else None
+            variant.oos_excess_pct = round(float(np.mean(oos_days)), 3) if oos_days else None
+            variant.oos_verdict = (mean_verdict(oos_days, 0.0, rr.MIN_DAYS)
+                                   if len(oos_days) >= rr.MIN_DAYS else UNDECIDED)
+            thirds = [oos_days[i::3] for i in range(3)] if len(oos_days) >= 9 else []
+            variant.wf_consistency = (sum(1 for t in thirds if t and float(np.mean(t)) > 0) / 3) if thirds else 0.0
+            if variant.train_excess_pct and variant.oos_excess_pct and variant.oos_excess_pct > 0:
+                variant.overfitting_ratio = round(variant.train_excess_pct / variant.oos_excess_pct, 2)
+            variant.confidence_modifier = 0.0
 
-            if result.passes_gate:
+            if (variant.oos_verdict == GOOD and (variant.train_excess_pct or 0) > 0):
                 variant.approved   = True
                 variant.approved_at = datetime.now().isoformat()
-                variant.confidence_modifier = round(
-                    (0.5 * result.sharpe) / max(result.overfitting_ratio, 1.0), 2
-                )
                 EVOLVED_PARAMS[name] = variant.to_dict()
                 approved.append(variant)
-                log.info("[StrategyEvolutionAI] ✅ APPROVED: %s | "
-                         "XMkt=%.0f%% WF=%.0f%% OvFit=%.2f",
-                         name, result.cross_market_pass_rate * 100,
-                         result.wf_consistency * 100, result.overfitting_ratio)
+                log.info("[StrategyEvolutionAI] ✅ APPROVED: %s | train=%+.2f%% OOS=%+.2f%% (%s)",
+                         name, variant.train_excess_pct, variant.oos_excess_pct, variant.oos_verdict)
             else:
-                log.info("[StrategyEvolutionAI] ❌ REJECTED: %s | %s",
-                         name, "; ".join(result.failure_reasons))
+                log.info("[StrategyEvolutionAI] ❌ REJECTED: %s | train=%s OOS=%s (%s)",
+                         name, variant.train_excess_pct, variant.oos_excess_pct, variant.oos_verdict)
 
         # ── 4. Print before/after table ──────────────────────────────────
-        self._print_evolution_table(strategy_name, base_result, top_variants)
+        self._print_evolution_table(strategy_name, base_info, top_variants)
 
         # ── 5. Persist approved variants to disk ─────────────────────────
         if approved:
@@ -244,24 +280,28 @@ class StrategyEvolutionAI:
                 rsi_max          = random.randint(60, 72),
                 stop_loss_pct    = round(random.uniform(0.01, 0.04), 3),
                 target_multiplier= round(random.uniform(1.5, 4.0), 2),
-                confidence_modifier = round(random.uniform(-1.0, 1.0), 2),
+                confidence_modifier = 0.0,
             )
             population.append(v)
         return population
 
     def _evaluate(self, v: StrategyVariant) -> float:
         """
-        Heuristic fitness — higher is better.
-        Rewards: high target multiplier, RSI filter, tight stops,
-                 sensible RSI band, high volume threshold.
+        Fitness = mean net excess return (% per entry date, after costs, vs the equal-weight universe) of the
+        variant on the TRAIN part of the price history. A variant with too few train entry dates gets a large
+        negative score so it cannot be selected. Memoised by genotype.
         """
-        score = v.target_multiplier * 2.0
-        score -= v.stop_loss_pct * 50
-        score += 1.5 if v.use_rsi_filter else 0.0
-        score += 0.5 if 48 <= v.rsi_min <= 55 else 0.0
-        score += 0.5 if v.volume_ratio >= 2.0 else 0.0
-        score += 0.3 if v.lookback_days in (15, 20) else 0.0
-        return round(score, 4)
+        k = (v.base_strategy, v.volume_ratio, v.use_rsi_filter, v.rsi_min if v.use_rsi_filter else 0,
+             v.rsi_max if v.use_rsi_filter else 0, v.stop_loss_pct, v.target_multiplier)
+        if k not in self._fit_cache:
+            key = self._setup_key(v.base_strategy)
+            score = -99.0
+            if key is not None and self._ctx is not None:
+                _, days = self._replay_variant(v, key, "train")
+                if len(days) >= MIN_TRAIN_DAYS:
+                    score = round(sum(days) / len(days), 4)
+            self._fit_cache[k] = score
+        return self._fit_cache[k]
 
     def _next_generation(self, elite: List[StrategyVariant]) -> List[StrategyVariant]:
         new_pop: List[StrategyVariant] = list(elite)
@@ -299,48 +339,31 @@ class StrategyEvolutionAI:
             v.stop_loss_pct     = round(random.uniform(0.01, 0.04), 3)
         if random.random() < self.mutation_rate:
             v.target_multiplier = round(random.uniform(1.5, 4.0), 2)
-        if random.random() < self.mutation_rate:
-            v.confidence_modifier = round(random.uniform(-1.0, 1.0), 2)
         return v
 
     # ─────────────────────────────────────────────
     # PRIVATE — REPORTING
     # ─────────────────────────────────────────────
 
-    def _print_evolution_table(self, base_name: str, base_result,
+    def _print_evolution_table(self, base_name: str, base_info: Dict[str, Any],
                                 tested: List[StrategyVariant]):
-        """Print a before/after comparison table to stdout."""
+        """Print a before/after comparison table (net excess % per entry date, train vs held-out)."""
         w = 100
+        fmt = lambda x: "   n/a" if x is None else f"{x:>+6.2f}"
         print("\n" + "═" * w)
-        print(f"  EVOLUTION RESULTS  |  Base strategy: {base_name}")
+        print(f"  EVOLUTION RESULTS (real replay, net of costs)  |  Base strategy: {base_name}")
         print("═" * w)
-
-        # Header
-        print(f"  {'Variant':<38} {'Lookback':>8} {'Vol':>5} {'RSI':>5} "
-              f"{'XMkt%':>6} {'WF%':>5} {'OvFit':>6} {'Status':>10}")
+        print(f"  {'Variant':<38} {'Vol':>5} {'RSI':>6} {'Train%':>7} {'OOS%':>7} {'OOS thirds+':>11} {'Verdict':>13} {'Status':>10}")
         print("─" * w)
-
-        # Base (before)
-        base_status = "PASS ✅" if base_result.passes_gate else "FAIL ❌"
-        print(f"  {base_name + ' [BASE]':<38} {'20':>8} {'1.5x':>5} {'No':>5} "
-              f"{base_result.cross_market_pass_rate:>6.0%} "
-              f"{base_result.wf_consistency:>5.0%} "
-              f"{base_result.overfitting_ratio:>6.2f} "
-              f"{base_status:>10}")
-
+        print(f"  {base_name + ' [LIVE DESIGN]':<38} {'-':>5} {'-':>6} {fmt(base_info['train']):>7} {fmt(base_info['oos']):>7} "
+              f"{'-':>11} {base_info['verdict']:>13} {'-':>10}")
         print("  " + "·" * (w - 4))
-
-        # Each tested variant (after)
-        for v in tested:
-            status = "APPROVED ✅" if v.approved else "REJECTED ❌"
+        for v in (x for x in tested if x.variant_name):
+            status = "APPROVED" if v.approved else "REJECTED"
             rsi_str = f"{v.rsi_min}-{v.rsi_max}" if v.use_rsi_filter else "Off"
-            print(f"  {v.variant_name:<38} {v.lookback_days:>8}d "
-                  f"{v.volume_ratio:>4.1f}x {rsi_str:>5} "
-                  f"{v.cross_market_rate:>6.0%} "
-                  f"{v.wf_consistency:>5.0%} "
-                  f"{v.overfitting_ratio:>6.2f} "
-                  f"{status:>10}")
-
+            print(f"  {v.variant_name:<38} {v.volume_ratio:>4.1f}x {rsi_str:>6} "
+                  f"{fmt(v.train_excess_pct):>7} {fmt(v.oos_excess_pct):>7} {v.wf_consistency:>11.0%} "
+                  f"{v.oos_verdict:>13} {status:>10}")
         print("═" * w + "\n")
 
     # ─────────────────────────────────────────────

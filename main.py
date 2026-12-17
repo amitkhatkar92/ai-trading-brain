@@ -332,14 +332,14 @@ def main():
             if all_approved:
                 for v in all_approved:
                     print(f"  ✅  {v.variant_name:<40} "
-                          f"Cross-market = {v.cross_market_rate:.0%}  "
-                          f"Status = APPROVED")
+                          f"train {v.train_excess_pct:+.2f}%  out-of-sample {v.oos_excess_pct:+.2f}%  "
+                          f"({v.oos_verdict})")
                 print()
-                print(f"  {len(all_approved)} new variant(s) saved to data/evolved_strategies.json")
-                print(f"  They will be used automatically in the next trading cycle.")
+                print(f"  {len(all_approved)} variant(s) saved to data/evolved_strategies.json")
+                print(f"  They are leads for the shadow bench, not trading rules: test them forward before use.")
             else:
-                print("  No variants passed all quality gates this run.")
-                print("  Try again later — evolution outcomes vary with market conditions.")
+                print("  No variant was clearly profitable out of sample after costs this run.")
+                print("  (Expected: the shipped setups have no edge as short-horizon trades; see lesson L-2026-12-17-06.)")
             print("═" * w + "\n")
 
         # ── Mode: Scheduled daemon ─────────────────────────────────────
