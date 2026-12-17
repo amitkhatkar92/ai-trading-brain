@@ -204,7 +204,9 @@ def get_resolved_records_for_agent(agent_name: str) -> List[Dict[str, Any]]:
         for rec in records:
             for v in rec.get("votes", []):
                 if v.get("agent_name") == agent_name:
-                    out.append({"decision_date": rec["decision_date"], "correct": bool(v.get("correct"))})
+                    out.append({"decision_date": rec["decision_date"], "correct": bool(v.get("correct")),
+                                "approved": float(v.get("score", 0.0) or 0.0) >= 6.5,
+                                "favorable": bool(rec.get("favorable"))})
         return out
     except Exception as exc:
         log.debug("[DebateVoteTracker] get_resolved_records_for_agent error: %s", exc)

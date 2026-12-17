@@ -185,9 +185,24 @@ def _bootstrap_ci_accuracy(labels: List[bool], iters: int = BOOTSTRAP_ITERS,
     return (lo, hi)
 
 
+def _null_rate(records: List[Dict[str, Any]]) -> float:
+    """Accuracy a debater would reach with NO skill, given how often it approved (p) and how often the market moved
+    the traded way (f): p*f + (1-p)*(1-f). An always-approve debater therefore has a null equal to the market hit
+    rate (about 0.55), not 0.50: DTA-DEBATE-NULL-001. Falls back to 0.5 when the fields are absent."""
+    try:
+        recs = [r for r in records if "approved" in r and "favorable" in r]
+        if len(recs) < max(1, len(records) // 2):
+            return 0.5
+        p = sum(1 for r in recs if r["approved"]) / len(recs)
+        f = sum(1 for r in recs if r["favorable"]) / len(recs)
+        return p * f + (1 - p) * (1 - f)
+    except Exception:
+        return 0.5
+
+
 def _scorecard(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     """
-    records: time-ordered (oldest-first) [{"decision_date","correct"}].
+    records: time-ordered (oldest-first) [{"decision_date","correct", "approved", "favorable"}].
     Returns a scorecard dict: sample_size, train_acc, oos_acc, ci,
     checks (4 booleans), passed (bool), effective_direction (+1/-1/0).
     """
@@ -208,30 +223,32 @@ def _scorecard(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     oos_labels   = [bool(r["correct"]) for r in oos]
     train_acc = sum(train_labels) / len(train_labels)
     oos_acc   = sum(oos_labels) / len(oos_labels)
+    null_train, null_oos = _null_rate(train), _null_rate(oos)
 
     ci = _bootstrap_ci_accuracy(oos_labels)
-    ci_excludes_null = ci is not None and (ci[0] > 0.5 or ci[1] < 0.5)
+    ci_excludes_null = ci is not None and (ci[0] > null_oos or ci[1] < null_oos)
     result["checks"]["ci_excludes_null"] = ci_excludes_null
 
-    sign_consistent = (train_acc - 0.5) * (oos_acc - 0.5) > 0
+    sign_consistent = (train_acc - null_train) * (oos_acc - null_oos) > 0
     result["checks"]["sign_consistent"] = sign_consistent
 
-    effect_ok = abs(oos_acc - 0.5) >= MIN_EFFECT_MAGNITUDE
+    effect_ok = abs(oos_acc - null_oos) >= MIN_EFFECT_MAGNITUDE
     result["checks"]["effect_magnitude"] = effect_ok
 
     result.update({
         "train_accuracy": round(train_acc, 4),
         "oos_accuracy": round(oos_acc, 4),
+        "oos_null": round(null_oos, 4),
         "ci": ci,
     })
     result["passed"] = all(result["checks"].values())
-    result["direction"] = 1 if oos_acc > 0.5 else (-1 if oos_acc < 0.5 else 0)
+    result["direction"] = 1 if oos_acc > null_oos else (-1 if oos_acc < null_oos else 0)
     return result
 
 
 def _candidate_delta(scorecard: Dict[str, Any]) -> float:
     oos_acc = scorecard.get("oos_accuracy", 0.5)
-    raw = (oos_acc - 0.5) * 2 * MAX_WEIGHT_DELTA   # scale [0,0.5] excess -> [0, MAX_WEIGHT_DELTA]
+    raw = (oos_acc - scorecard.get("oos_null", 0.5)) * 2 * MAX_WEIGHT_DELTA   # scale [0,0.5] excess -> [0, MAX_WEIGHT_DELTA]
     return round(max(-MAX_WEIGHT_DELTA, min(MAX_WEIGHT_DELTA, raw)), 4)
 
 
@@ -249,8 +266,9 @@ def _reconfirm_scorecard(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     if n == 0:
         return {"sample_size": 0, "passed": False, "direction": 0}
     acc = sum(bool(r["correct"]) for r in records) / n
-    direction = 1 if acc > 0.5 else (-1 if acc < 0.5 else 0)
-    passed = abs(acc - 0.5) >= MIN_EFFECT_MAGNITUDE
+    null = _null_rate(records)
+    direction = 1 if acc > null else (-1 if acc < null else 0)
+    passed = abs(acc - null) >= MIN_EFFECT_MAGNITUDE
     return {"sample_size": n, "accuracy": round(acc, 4), "passed": passed, "direction": direction}
 
 
@@ -367,10 +385,11 @@ def _evaluate_agent(name: str, agent_state: Dict[str, Any], records: List[Dict[s
         if len(post_active) < MIN_POST_ACTIVE_FOR_ROLLBACK_CHECK:
             return {"state": {**agent_state, "last_sample_size": n}, "detail": "monitoring"}
         post_acc = sum(bool(r["correct"]) for r in post_active) / len(post_active)
+        _nl = _null_rate(post_active)
         expected_direction = agent_state.get("direction", 1)
         degraded = (
-            (expected_direction > 0 and post_acc < 0.5 + MIN_EFFECT_MAGNITUDE - ROLLBACK_DEGRADATION)
-            or (expected_direction < 0 and post_acc > 0.5 - MIN_EFFECT_MAGNITUDE + ROLLBACK_DEGRADATION)
+            (expected_direction > 0 and post_acc < _nl + MIN_EFFECT_MAGNITUDE - ROLLBACK_DEGRADATION)
+            or (expected_direction < 0 and post_acc > _nl - MIN_EFFECT_MAGNITUDE + ROLLBACK_DEGRADATION)
         )
         if degraded:
             _append_ledger("ROLLED_BACK", name, f"post-activation accuracy degraded to {post_acc:.3f}",

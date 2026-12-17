@@ -47,8 +47,15 @@ def test_a_phantom_price_still_fails_both_checks(market):
     assert not get_instrument_registry().check_price("RELIANCE", 1600.0).ok
 
 
-def test_a_price_inside_the_static_band_is_unchanged(market):
+def test_a_price_inside_a_stale_static_band_but_far_from_the_market_is_now_rejected(market):
+    # DTA-BAND-STALE-ACCEPT-001: the band (2,000-3,500) does not contain the real close (1,345), so it is not evidence.
     result = get_instrument_registry().check_price("RELIANCE", 2500.0)
+    assert not result.ok and "STALE static band" in result.reason
+
+
+def test_a_price_inside_a_band_that_matches_the_market_is_unchanged(market, monkeypatch):
+    monkeypatch.setitem(registry_module._BANDS, "RELIANCE", (1000.0, 2000.0))
+    result = get_instrument_registry().check_price("RELIANCE", 1500.0)
     assert result.ok and result.reason == ""
 
 

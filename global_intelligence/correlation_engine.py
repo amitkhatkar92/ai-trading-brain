@@ -153,6 +153,10 @@ class CorrelationEngine:
             comm_score * w["commodities"] +
             sgx_score  * w["sgx"]
         )
+        # DTA-GLOBAL-UNAVAILABLE-001: a SGX/GIFT Nifty level of 0 means "no source", not "flat". Its weight goes
+        # to the other categories instead of counting a zero.
+        if getattr(snap, "sgx_nifty_level", 0.0) <= 0:
+            nifty_bias = nifty_bias / (1.0 - w["sgx"])
         nifty_bias = round(max(-1.0, min(1.0, nifty_bias)), 4)
 
         result = CorrelationResult(

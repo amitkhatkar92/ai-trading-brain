@@ -211,6 +211,24 @@ class InstrumentRegistry:
 
         low, high = band
         if low <= price <= high:
+            # DTA-BAND-STALE-ACCEPT-001: a stale band also ACCEPTS wrong prices that happen to sit in the old
+            # range (37 of 80 bands no longer contained the real close in 2026-12: RELIANCE 1,240 against
+            # 2,000-3,500, KOTAKBANK 517 against 1,500-2,800). When the market's own last close lies outside the
+            # static band, the band is not evidence, so the price must also be plausible against that close.
+            try:
+                from data_integrity.session_close_reference import plausible_band
+                dyn = plausible_band(sym)
+            except Exception:
+                dyn = None
+            if dyn is not None and not (low <= dyn[0] <= high) and not (dyn[1] <= price <= dyn[2]):
+                reason = (f"price {price:.2f} is inside a STALE static band [{low:.0f}, {high:.0f}] for {sym} but "
+                          f"far from the last session close {dyn[0]:.2f} (plausible [{dyn[1]:.2f}, {dyn[2]:.2f}])")
+                log.warning("[InstrumentRegistry] PRICE_INTEGRITY_FAILURE %s", reason)
+                return PriceCheckResult(
+                    ok=False, symbol=sym, price=price,
+                    band_low=dyn[1], band_high=dyn[2], itype=itype,
+                    reason=reason,
+                )
             return PriceCheckResult(
                 ok=True, symbol=sym, price=price,
                 band_low=low, band_high=high, itype=itype,

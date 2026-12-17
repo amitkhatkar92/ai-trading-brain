@@ -157,7 +157,8 @@ class PremarketBiasAI:
             ("Dow Jones",  f"{snap.dow_level:>10,.0f}", f"{snap.dow_change:>+.2f}%"),
             ("Nikkei 225", f"{snap.nikkei_level:>10,.0f}", f"{snap.nikkei_change:>+.2f}%"),
             ("Hang Seng",  f"{snap.hangseng_level:>10,.0f}", f"{snap.hangseng_change:>+.2f}%"),
-            ("SGX Nifty",  f"{snap.sgx_nifty_level:>10,.0f}", f"{snap.sgx_nifty_change:>+.2f}%"),
+            ("SGX Nifty",  f"{snap.sgx_nifty_level:>10,.0f}", f"{snap.sgx_nifty_change:>+.2f}%")
+            if snap.sgx_nifty_level > 0 else ("SGX Nifty", f"{'n/a':>10}", "no source"),
             ("US 10Y Yield", f"{snap.us10y_yield:>10.2f}%", f"{snap.us10y_change_bps:>+.0f} bps"),
             ("Brent Crude", f"${snap.crude_brent:>9.2f}", f"{snap.crude_brent_change:>+.2f}%"),
             ("Gold",       f"${snap.gold_price:>9,.0f}", f"{snap.gold_change:>+.2f}%"),
@@ -233,6 +234,10 @@ class PremarketBiasAI:
         """
         sgx_contribution = snap.sgx_nifty_change * 0.60
         sentiment_pct    = score * 0.50              # 50 bps per unit of score
+        # DTA-GLOBAL-UNAVAILABLE-001: with no SGX/GIFT Nifty source (level 0) the sentiment estimate stands alone
+        # instead of being averaged with an invented 0% move.
+        if getattr(snap, "sgx_nifty_level", 0.0) <= 0:
+            return round(sentiment_pct, 3)
         return round((sgx_contribution + sentiment_pct) / 2, 3)
 
     @staticmethod
@@ -301,7 +306,7 @@ class PremarketBiasAI:
                 f"Strong US session: S&P500 {snap.sp500_change:+.1f}% — "
                 f"expect gap-{'up' if snap.sp500_change > 0 else 'down'} open"
             )
-        if abs(snap.sgx_nifty_change) >= 0.6:
+        if snap.sgx_nifty_level > 0 and abs(snap.sgx_nifty_change) >= 0.6:
             lines.append(
                 f"SGX Nifty futures {snap.sgx_nifty_change:+.2f}% — "
                 f"direct pre-market signal for Nifty open"
