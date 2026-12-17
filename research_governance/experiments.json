@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "created": "2026-12-02",
-  "rule": "Every experiment needs objective, baseline, validation period, success and failure criteria, a decision date and a next action. At the decision date it is promoted, continued once for a stated short extension, redesigned or discontinued. WAITING is not a decision.",
+  "rule": "Every experiment needs objective, baseline, validation period, success and failure criteria, a review date and a next action. At the review date the evidence is read: PROMOTE if clearly good, DISCONTINUE or REDESIGN only if clearly bad (statistically, see research_governance/evidence_policy.py), otherwise UNDECIDED: keep it running in shadow or at the smallest live size and keep collecting. Thin evidence is never a reason to switch something off. WAITING is not a decision, but UNDECIDED with a named evidence target is.",
   "experiments": [
     {
       "id": "late_cap_swap_bridge",
@@ -27,7 +27,7 @@
       "observations": "3 shadow candidates, all REJECTED (two for too few new picks, one for no usable signal in 30 dates); no new candidate registered since 2026-10-06; 0 live adjustments.",
       "validation_period": "30 trading dates per candidate (elapsed).",
       "success_criteria": "Candidate selection beats frozen ranking on held-out dates.",
-      "failure_criteria": "No usable signal within 30 dates.",
+      "failure_criteria": "No usable signal yet is UNDECIDED (candidate stays in shadow with no live weight); rejected only when the shadow hit rate is clearly below the required rate (exact binomial, 5%).",
       "decision_date": "2026-12-02",
       "decision": "DISCONTINUE",
       "next_action": "The 5/5 it adjusts is itself measured as worse than the other 15 names (paired t -2.8) and is superseded by selection_engine. Stop registering new candidates; keep code, remove from EOD when the next refactor touches it.",
@@ -207,7 +207,7 @@
       "observations": "Historical (net of 0.35% delivery cost, entry next open, 551 sessions, ADV >= 50 cr point in time): top quintile +1.84% stop-free vs universe +0.23% (excess +1.66%, non-overlapping t 2.3, halves +1.68% / +1.65%); a 12% stop costs 0.7 points of mean (+1.10%); top-2 by momentum +10.0% but only about 13 independent formations (lottery-name risk). One market regime; weak in falling markets (MacroAnalyst blocks BUYs in a bear regime).",
       "validation_period": "At least 10 closed sleeve trades (about 3 months at two names per month) compared with the ledger and the shadow ranks; the ledger's own 60-date test runs in parallel.",
       "success_criteria": "After 10 closed trades: mean net return per trade > 0 and within 2 points of the ledger's equal-weight quintile over the same dates (execution is not eating the edge); no stop-out beyond 15% loss.",
-      "failure_criteria": "After 10 closed trades: mean net return <= -1% per trade, or the ledger fails at its decision date. Either pauses the sleeve (code and ranks stay).",
+      "failure_criteria": "After 10 closed trades: mean net return <= -1% per trade AND clearly below zero (t <= -1.7); otherwise UNDECIDED and trading continues. Pauses new entries only (code and ranks stay).",
       "decision_date": "2027-03-04",
       "decision": "CONTINUE",
       "next_action": "Review at the week-13 scale-up gate. Sleeve has its own capacity (2 names), risk cap (Rs 1,100) and kill switch ENABLE_MOMENTUM_SLEEVE=false.",
@@ -297,7 +297,7 @@
       "observations": "19-year study: direction not predictable (rank IC -0.02..0.05 at 5 days); risk predictable (VIX, drawdown, realised vol, range: IC 0.4-0.6, same sign in 17-18 of 18 years). Walk-forward ridge 2012-2026: mean IC 0.40, positive all 15 years (VIX alone 0.37, recent vol 0.24); top-fifth forecasts had 1.23% daily vol vs 0.59% bottom 40%, higher in 11 of 11 years.",
       "validation_period": "Live: 30 scored forecasts (about 6 weeks).",
       "success_criteria": "Live rank IC > 0.2 over >= 30 scored forecasts and mean realised volatility in STRESSED forecasts above CALM.",
-      "failure_criteria": "Live rank IC < 0 over >= 30 scored forecasts: the model switches itself off automatically (the stock-breadth flags decide); discontinue if it does not recover by the decision date.",
+      "failure_criteria": "Live rank IC clearly negative (below -1.65/sqrt(independent weeks), at least 12 independent weeks, i.e. about 60 scored forecasts): the model switches itself off automatically (the stock-breadth flags decide). Fewer than that is UNDECIDED, not a failure.",
       "decision_date": "2027-01-29",
       "decision": "CONTINUE",
       "next_action": "Read data/research_governance/risk_model_ledger.jsonl and the [RiskModel] log lines. If live IC holds, keep as the primary risk state; if not, remove it from market_context and keep the flags.",

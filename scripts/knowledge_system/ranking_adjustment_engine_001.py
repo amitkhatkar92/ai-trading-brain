@@ -345,27 +345,26 @@ def advance_shadow_tracking() -> Dict[str, Any]:
         provisional_bar_met = len(would_select_new) >= MIN_NEW_PICKS_FOR_PROVISIONAL
 
         if not full_bar_met and not provisional_bar_met:
-            # DTA-RSL-PROVISIONAL-001 fail-safe: no usable signal of ANY kind yet.
-            # Keep waiting (research deserves time), but not forever.
-            if len(distinct_dates) >= MAX_OBSERVATION_DAYS:
-                c.status = STATUS_REJECTED
+            # Evidence policy (2026-12-17): no usable signal yet is LACK of evidence, not evidence
+            # against. Keep the candidate in shadow (zero live influence) and keep collecting;
+            # only say so once, in the reason, after the old window has passed.
+            if len(distinct_dates) >= MAX_OBSERVATION_DAYS and "UNDECIDED" not in (c.status_reason or ""):
                 c.status_reason = (
-                    f"No usable signal within the maximum observation window "
-                    f"({MAX_OBSERVATION_DAYS} trading dates)."
+                    f"UNDECIDED: no usable signal in {len(distinct_dates)} trading dates yet; "
+                    f"kept in shadow (no live weight) while evidence accumulates."
                 )
-                # Clean up any weekly-rolling config entry this candidate created
-                # while it was still accumulating evidence (DTA-UNIVERSAL-ROLLING-
-                # REFINEMENT-001) -- never leave a stale entry behind on rejection.
-                _config = _load_active_config()
-                if _config.get(direction, {}).get("candidate_id") == c.candidate_id:
-                    _deactivate_in_config(direction)
-                summary["rejected"] += 1
                 changed = True
             continue
 
         hits = sum(1 for r in would_select_new if _ge2(r)) if would_select_new else 0
         hit_rate = (hits / len(would_select_new)) if would_select_new else 0.0
-        hit_rate_ok = hit_rate >= (1.0 - c.oos_dir_acc) * 0.8  # within 80% of the OOS-projected capture rate
+        required_rate = (1.0 - c.oos_dir_acc) * 0.8   # within 80% of the OOS-projected capture rate
+        hit_rate_ok = hit_rate >= required_rate
+        try:
+            from research_governance.evidence_policy import proportion_verdict, may_act_negatively
+            clearly_bad = may_act_negatively(proportion_verdict(hits, len(would_select_new), required_rate))
+        except Exception:
+            clearly_bad = False
 
         if full_bar_met and hit_rate_ok:
             # The ORIGINAL, full authentication bar is met -- promote/graduate
@@ -378,10 +377,15 @@ def advance_shadow_tracking() -> Dict[str, Any]:
             summary["promoted_live"] += 1
             changed = True
         elif full_bar_met and not hit_rate_ok:
-            c.status = STATUS_REJECTED
-            c.status_reason = f"Shadow failed to confirm: hit_rate={round(hit_rate, 4)} on n={len(would_select_new)}."
-            summary["rejected"] += 1
-            changed = True
+            if clearly_bad:
+                c.status = STATUS_REJECTED
+                c.status_reason = f"Shadow failed to confirm: hit_rate={round(hit_rate, 4)} on n={len(would_select_new)} (clearly below {round(required_rate, 3)})."
+                # never leave a stale weekly-rolling entry behind on rejection
+                if _load_active_config().get(direction, {}).get("candidate_id") == c.candidate_id:
+                    _deactivate_in_config(direction)
+                summary["rejected"] += 1
+                changed = True
+            # else: below the bar but not clearly: stay in shadow and keep collecting
         elif provisional_bar_met and hit_rate_ok:
             if c.status != STATUS_PROVISIONAL_ACTIVE:
                 c.status = STATUS_PROVISIONAL_ACTIVE
@@ -400,14 +404,22 @@ def advance_shadow_tracking() -> Dict[str, Any]:
         else:
             # provisional_bar_met but NOT hit_rate_ok
             if c.status == STATUS_PROVISIONAL_ACTIVE:
-                # Evidence turned negative after being provisionally trusted -- revert.
-                c.status = STATUS_REJECTED
-                c.status_reason = (
-                    f"Provisional evidence turned negative before reaching full "
-                    f"authentication: hit_rate={round(hit_rate, 4)} on n={len(would_select_new)}."
-                )
+                # Evidence turned weak after being provisionally trusted: take the live weight away at once
+                # (safe), but go back to shadow rather than reject unless it is clearly bad.
                 _deactivate_in_config(direction)
-                summary["rejected"] += 1
+                if clearly_bad:
+                    c.status = STATUS_REJECTED
+                    c.status_reason = (
+                        f"Provisional evidence turned clearly negative before full "
+                        f"authentication: hit_rate={round(hit_rate, 4)} on n={len(would_select_new)}."
+                    )
+                    summary["rejected"] += 1
+                else:
+                    c.status = STATUS_SHADOW_ACTIVE
+                    c.status_reason = (
+                        f"UNDECIDED: provisional weight withdrawn, hit_rate={round(hit_rate, 4)} on "
+                        f"n={len(would_select_new)} is below the bar but not clearly bad; back in shadow."
+                    )
                 changed = True
             # else: still SHADOW_ACTIVE with a weak signal -- let it keep
             # accumulating rather than reject outright (same fail-safe as above).

@@ -64,13 +64,13 @@ def test_past_forecasts_get_scored_once_outcomes_exist(tmp_path):
     assert rows[old]["realised"] is not None and rows[dates[-1]]["realised"] is None
 
 
-def test_model_is_switched_off_when_live_score_turns_negative():
-    good = [{"forecast": i, "realised": i} for i in range(40)]
-    bad = [{"forecast": i, "realised": -i} for i in range(40)]
-    few_bad = [{"forecast": i, "realised": -i} for i in range(10)]
+def test_model_is_switched_off_only_when_clearly_wrong():
+    good = [{"forecast": i, "realised": i} for i in range(70)]
+    bad = [{"forecast": i, "realised": -i} for i in range(70)]
+    few_bad = [{"forecast": i, "realised": -i} for i in range(30)]
     assert rm.live_health(good)["trusted"] is True
     assert rm.live_health(bad)["trusted"] is False
-    assert rm.live_health(few_bad)["trusted"] is True          # not enough evidence to switch off
+    assert rm.live_health(few_bad)["trusted"] is True          # 6 independent weeks: not enough evidence to switch off
 
 
 def test_stale_or_untrusted_forecast_is_ignored(tmp_path):

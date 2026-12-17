@@ -8181,6 +8181,8 @@ class MasterOrchestrator:
             from research_governance.event_day_rule import record_daily as _evd_rec
             _evd = _evd_rec()
             from research_governance.market_context import record_daily as _trend_rec, forward_check as _rk_fwd
+            from research_governance.evidence_policy import record_daily as _ev_rec
+            _ev_rec()
             _tr = _trend_rec()
             _rkf = _rk_fwd()
             if _rkf:

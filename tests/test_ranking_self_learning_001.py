@@ -632,14 +632,17 @@ def test_t043_provisional_rejected_on_negative_evidence(_isolated_store):
 
     summary = rae.advance_shadow_tracking()
     candidates = rae._load_candidates()
-    assert summary["rejected"] == 1
-    assert candidates[0].status == rae.STATUS_REJECTED
+    # Evidence policy: 4 new picks is not enough to call it clearly bad; the weight is withdrawn, the
+    # candidate goes back to shadow and keeps collecting.
+    assert summary["rejected"] == 0
+    assert candidates[0].status == rae.STATUS_SHADOW_ACTIVE
+    assert "UNDECIDED" in candidates[0].status_reason
+    assert "UP" not in json.loads(_isolated_store["active_config"].read_text())
 
 
-def test_t044_rejected_after_max_observation_days_with_no_signal(_isolated_store):
-    """Fail-safe: a candidate that never clears even the reduced bar is
-    rejected after MAX_OBSERVATION_DAYS -- research gets real time, not
-    indefinite limbo."""
+def test_t044_no_signal_is_undecided_not_rejected(_isolated_store):
+    """Evidence policy (2026-12-17): no usable signal after MAX_OBSERVATION_DAYS is lack of evidence,
+    not evidence against. The candidate stays in shadow with no live weight."""
     rae.register_shadow_candidate(_finding(), "C2_RANKING", "UP", "OUTRANKED_BY_STRONGER_OPENERS", _scorecard())
     rae.advance_shadow_tracking()  # -> SHADOW_ACTIVE
 
@@ -651,8 +654,9 @@ def test_t044_rejected_after_max_observation_days_with_no_signal(_isolated_store
 
     summary = rae.advance_shadow_tracking()
     candidates = rae._load_candidates()
-    assert summary["rejected"] == 1
-    assert candidates[0].status == rae.STATUS_REJECTED
+    assert summary["rejected"] == 0
+    assert candidates[0].status == rae.STATUS_SHADOW_ACTIVE
+    assert "UNDECIDED" in candidates[0].status_reason
 
 
 def test_t045_check_rollback_monitors_provisional_active_at_lower_floor(_isolated_store):
@@ -773,11 +777,11 @@ def test_t051_rejection_cleans_up_stale_weekly_config_entry(_isolated_store):
     active_config = json.loads(_isolated_store["active_config"].read_text())
     assert "UP" in active_config   # weekly entry created
 
-    # Now force rejection via the MAX_OBSERVATION_DAYS fail-safe with no signal.
+    # Now force a CLEARLY bad full-bar result (20 new picks, none a real mover).
     bad_recs = []
-    for d in range(rae.MAX_OBSERVATION_DAYS):
+    for d in range(20):
         bad_recs.append({"trade_date": f"2099-05-{d+1:02d}", "direction": "UP",
-                          "would_select_adjusted": False, "selected_final_5": True, "t1_ret_pct": 1.0})
+                          "would_select_adjusted": True, "selected_final_5": False, "t1_ret_pct": -3.0})
     _write_shadow_jsonl(_isolated_store["shadow"], bad_recs)
     rae.advance_shadow_tracking()
     candidates = rae._load_candidates()

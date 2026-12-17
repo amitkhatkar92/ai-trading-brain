@@ -389,9 +389,16 @@ class StrategyPerformanceTracker:
             log.debug("[CleanResearchState] gate check skipped: %s", _crs_exc)
 
         reason = ""
-        if s.win_rate < WIN_RATE_FLOOR:
+        # Evidence policy (2026-12-17): below the floor is not enough; the shortfall must be statistically clear.
+        # Expectancy has no variance stored here, so it needs twice the minimum sample before it can disable.
+        try:
+            from research_governance.evidence_policy import proportion_verdict, may_act_negatively
+            wr_clearly_bad = may_act_negatively(proportion_verdict(s.wins, s.total_trades, WIN_RATE_FLOOR, MIN_SAMPLE))
+        except Exception:
+            wr_clearly_bad = False
+        if s.win_rate < WIN_RATE_FLOOR and wr_clearly_bad:
             reason = f"win_rate={s.win_rate:.0%}<{WIN_RATE_FLOOR:.0%}"
-        elif s.expectancy < EXPECTANCY_FLOOR:
+        elif s.expectancy < EXPECTANCY_FLOOR and s.official_trades >= 2 * MIN_SAMPLE:
             reason = f"expectancy={s.expectancy:.3f}R<{EXPECTANCY_FLOOR}R"
         elif s.consec_losses >= MAX_CONSEC_LOSSES:
             reason = f"{s.consec_losses} consecutive_losses"

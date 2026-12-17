@@ -14,14 +14,16 @@ import os
 from datetime import date
 from typing import Dict, List, Optional
 
-log = logging.getLogger(__name__)
+from utils import get_logger
+
+log = get_logger(__name__)
 
 REGISTRY_PATH = os.path.join(os.path.dirname(__file__), "experiments.json")
 STATE_PATH = os.path.join("data", "research_governance", "alert_state.json")
 
 REQUIRED_FIELDS = ("id", "objective", "baseline", "started", "observations", "validation_period",
                    "success_criteria", "failure_criteria", "decision_date", "decision", "next_action")
-WAITING_DECISIONS = {"CONTINUE", "CONTINUE_BRIEFLY", "AWAITING_OWNER"}
+WAITING_DECISIONS = {"CONTINUE", "CONTINUE_BRIEFLY", "AWAITING_OWNER", "UNDECIDED"}
 FINAL_DECISIONS = {"PROMOTE", "REDESIGN", "DISCONTINUE"}
 VALID_DECISIONS = WAITING_DECISIONS | FINAL_DECISIONS
 
@@ -95,7 +97,8 @@ def run_daily_check(today: Optional[date] = None, notify=None, registry_path: Op
         fresh = [e for e in late if f"{e['id']}@{e['decision_date']}" not in alerted]
         if fresh and notify:
             try:
-                notify("Experiments past their decision date:\n" +
+                notify("Experiments past their review date (review the evidence; if it is too thin to be clearly "
+                       "good or clearly bad, record UNDECIDED and keep collecting. Do not discontinue on thin evidence):\n" +
                        "\n".join(f"- {e['id']} (due {e['decision_date']}): {e['next_action'][:140]}" for e in fresh))
                 alerted.update(f"{e['id']}@{e['decision_date']}" for e in fresh)
             except Exception:

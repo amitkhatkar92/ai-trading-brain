@@ -30,7 +30,9 @@ import math
 import os
 from typing import Any, Dict, List, Optional
 
-log = logging.getLogger(__name__)
+from utils import get_logger
+
+log = get_logger(__name__)
 
 DIR = os.path.join("data", "market_history")
 HIST = os.path.join(DIR, "index_vix_history.json")
@@ -41,7 +43,7 @@ HORIZON = 5
 LAM = 10.0
 STRESS_PCT = 80.0       # forecast in the top fifth of its own recent history
 CALM_PCT = 40.0         # bottom 40%
-MIN_SCORED = 30         # live forecasts needed before the live score can switch the model off
+MIN_INDEPENDENT = 12    # independent (non-overlapping) scored weeks before the live score can switch the model off
 MAX_AGE_DAYS = 5
 
 
@@ -198,10 +200,12 @@ def run_daily(hist_path: str = HIST, forecast_path: str = FORECAST, ledger_path:
 
 
 def live_health(rows: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Live rank correlation between forecast and realised volatility. Trusted until it proves itself wrong."""
+    """Live rank correlation between forecast and realised volatility. Trusted until it is CLEARLY wrong:
+    weekly outcomes overlap (HORIZON sessions), so the test counts independent observations, not forecasts."""
+    from research_governance.evidence_policy import correlation_verdict, may_act_negatively
     scored = [r for r in rows if r.get("realised") is not None]
     ic = _rank_ic([r["forecast"] for r in scored[-120:]], [r["realised"] for r in scored[-120:]])
-    trusted = not (len(scored) >= MIN_SCORED and ic is not None and ic < 0)
+    trusted = not may_act_negatively(correlation_verdict(ic, len(scored[-120:]), HORIZON, MIN_INDEPENDENT))
     return {"scored": len(scored), "ic": round(ic, 3) if ic is not None else None, "trusted": trusted}
 
 

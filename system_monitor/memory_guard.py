@@ -16,7 +16,9 @@ import logging
 import os
 from typing import Any, Dict, Optional
 
-log = logging.getLogger(__name__)
+from utils import get_logger
+
+log = get_logger(__name__)
 
 CGROUP_CURRENT = ("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory/memory.usage_in_bytes")
 CGROUP_MAX = ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes")

@@ -200,6 +200,15 @@ def _live_engine_short_pnls(rows: Optional[List[Dict[str, Any]]] = None, today: 
         return []
 
 
+def _live_clearly_bad(pnls: List[float]) -> bool:
+    """Evidence policy: the live guard pauses only when the real results are clearly below zero, not merely <= 0."""
+    try:
+        from research_governance.evidence_policy import mean_verdict, may_act_negatively
+        return may_act_negatively(mean_verdict(pnls, 0.0, S.LIVE_GUARD_MIN_TRADES))
+    except Exception:
+        return False
+
+
 def update_allocation(data_dir: Path = S.DATA_DIR, live_rows: Optional[List[Dict[str, Any]]] = None,
                       today: Optional[date] = None) -> Dict[str, Any]:
     """PAUSED (0 picks) -> PROBATION (PROBATION_N) -> ACTIVE (FINAL_N), by measured net evidence.
@@ -216,7 +225,7 @@ def update_allocation(data_dir: Path = S.DATA_DIR, live_rows: Optional[List[Dict
         st = side_stats(records, side)
         prev = state.get(side, {}).get("state", "PAUSED")
         mean, t, n = st["mean_net"], st["t"], st["days"]
-        if side == "SHORT" and len(live) >= S.LIVE_GUARD_MIN_TRADES and sum(live) <= 0:
+        if side == "SHORT" and len(live) >= S.LIVE_GUARD_MIN_TRADES and sum(live) <= 0 and _live_clearly_bad(live):
             new, reason = "PAUSED", (f"live guard: {len(live)} closed live shorts in {S.LIVE_GUARD_DAYS} days net "
                                      f"Rs{sum(live):.0f} (<= 0) overrides the simulated evidence")
             st = {**st, "live_trades": len(live), "live_net": round(sum(live), 2)}

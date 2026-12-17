@@ -75,7 +75,14 @@ def paused_by_evidence(rows: Optional[List[Dict[str, Any]]] = None) -> bool:
     pnls = closed_sleeve_pnls(rows)
     if len(pnls) < FAIL_MIN_TRADES:
         return False
-    return (sum(pnls) / len(pnls)) / NOTIONAL_INR * 100.0 <= FAIL_MEAN_PCT_OF_NOTIONAL
+    if (sum(pnls) / len(pnls)) / NOTIONAL_INR * 100.0 > FAIL_MEAN_PCT_OF_NOTIONAL:
+        return False
+    # Evidence policy (2026-12-17): a poor mean alone is not enough; stop only when it is clearly below zero.
+    try:
+        from research_governance.evidence_policy import mean_verdict, may_act_negatively
+        return may_act_negatively(mean_verdict([p / NOTIONAL_INR * 100.0 for p in pnls], 0.0, FAIL_MIN_TRADES))
+    except Exception:
+        return False
 
 
 def is_sleeve(obj: Any) -> bool:

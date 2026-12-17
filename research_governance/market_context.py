@@ -18,7 +18,9 @@ import logging
 import os
 from typing import Any, Dict, List, Optional
 
-log = logging.getLogger(__name__)
+from utils import get_logger
+
+log = get_logger(__name__)
 
 DB_PATH = os.path.join("data", "market_behavior.db")
 UNIVERSE = 300
