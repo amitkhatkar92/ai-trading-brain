@@ -30,7 +30,15 @@ class LiquidityAI:
         log.info("[LiquidityAI] Initialised.")
 
     def analyse(self, raw_data: Dict[str, Any]) -> AgentOutput:
-        fii_dii  = raw_data.get("fii_dii", {})
+        fii_dii  = raw_data.get("fii_dii") or {}
+        if not fii_dii:
+            # DTA-REAL-MARKET-INPUTS-001: no published figures this cycle: report unknown, do not invent a bias.
+            summary = "FII/DII data unavailable | Bias: UNKNOWN"
+            log.info("[LiquidityAI] %s", summary)
+            return AgentOutput(
+                agent_name="LiquidityAI", status="ok", summary=summary, confidence=0.0,
+                data={"fii_net": None, "dii_net": None, "liquidity_bias": "UNKNOWN", "institutional_net": None},
+            )
         fii_net  = fii_dii.get("fii_buy", 0) - fii_dii.get("fii_sell", 0)
         dii_net  = fii_dii.get("dii_buy", 0) - fii_dii.get("dii_sell", 0)
 

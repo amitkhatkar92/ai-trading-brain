@@ -1208,8 +1208,12 @@ class MasterOrchestrator:
             log.debug("[KLP-001] Strategy annotation skipped: %s", _klp2_exc)
 
         _sl_reasons = getattr(self, '_last_sl_reject_summary', {})
-        _sl_top = max(_sl_reasons, key=_sl_reasons.get, default="UNKNOWN") if _sl_reasons else "OK"
-        _diag.record_stage("StrategyLab", len(signals), len(enriched_signals), _sl_top)
+        # KDA_ONLY_ROUTED signals are not blocked: StrategyLab hands them to KDA, which evaluates them (DTA-SYSTEM-019/020).
+        # Counting them as StrategyLab drops made it the "dominant blocker" and sent the diagnostic's advice to the wrong place.
+        _sl_routed = int(_sl_reasons.get("KDA_ONLY_ROUTED", 0) or 0) if isinstance(_sl_reasons, dict) else 0
+        _sl_blockers = {k: v for k, v in _sl_reasons.items() if k != "KDA_ONLY_ROUTED"} if isinstance(_sl_reasons, dict) else {}
+        _sl_top = max(_sl_blockers, key=_sl_blockers.get, default="NONE") if _sl_blockers else "OK"
+        _diag.record_stage("StrategyLab", len(signals), min(len(signals), len(enriched_signals) + _sl_routed), _sl_top)
         # ── DTA-038: Strategy stage trace ────────────────────────────────
         try:
             from audit.dta038_trace import get_trace_manager as _dta038_tm

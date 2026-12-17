@@ -27,11 +27,15 @@ SECTOR_INDICES = {
     "Auto":           "NIFTY AUTO",
     "FMCG":           "NIFTY FMCG",
     "Private Banks":  "NIFTY BANK",
+    "Metal":          "NIFTY METAL",
+    "Energy":         "NIFTY ENERGY",
+    "Realty":         "NIFTY REALTY",
 }
+MIN_LIVE_SECTORS = 4          # fewer live sector indices than this: no ranking is better than a wrong one
 
 
 class SectorRotationAI:
-    """Ranks sectors by relative strength and volume participation."""
+    """Ranks sectors by their index's move on the day. Only sectors with a live index quote are ranked."""
 
     def __init__(self):
         log.info("[SectorRotationAI] Initialised.")
@@ -42,10 +46,11 @@ class SectorRotationAI:
 
         for sector, index_symbol in SECTOR_INDICES.items():
             idx = indices.get(index_symbol, {})
-            change_pct = idx.get("change_pct", 0.0)
-            volume     = idx.get("volume", 0)
-            # Simple flow score: weighted change + volume factor
-            flow_score = change_pct * 0.7 + (volume / 1_000_000) * 0.3
+            if idx.get("source") != "LIVE":
+                continue                      # a missing or simulated index must never rank a sector
+            # DTA-REAL-MARKET-INPUTS-001: the old flow score added index volume / 1e6 x 0.3; index volume is 0 on the
+            # live feed (and was random on the simulated one), so it only ever added noise. The day's move is the signal.
+            flow_score = float(idx.get("change_pct", 0.0))
             flows.append(SectorFlow(
                 sector_name=sector,
                 flow_score=round(flow_score, 3),
@@ -55,6 +60,13 @@ class SectorRotationAI:
         flows.sort(key=lambda x: x.flow_score, reverse=True)
         for rank, flow in enumerate(flows, 1):
             flow.rank = rank
+
+        if len(flows) < MIN_LIVE_SECTORS:
+            log.info("[SectorRotationAI] only %d live sector indices: no ranking this cycle.", len(flows))
+            return AgentOutput(
+                agent_name="SectorRotationAI", status="ok", summary="Sector data incomplete: no ranking",
+                confidence=0.0, data={"flows": flows, "leaders": []},
+            )
 
         top_sectors = [f.sector_name for f in flows[:3]]
         summary = f"Top inflow sectors: {', '.join(top_sectors)}"

@@ -14,7 +14,7 @@ Collects:
 from __future__ import annotations
 import time as _time
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from config import INDICES, ACTIVE_BROKER
 from models.agent_output import AgentOutput
@@ -87,6 +87,10 @@ class MarketDataAI:
         "NIFTY PHARMA":      "^CNXPHARMA",
         "NIFTY AUTO":        "^CNXAUTO",
         "NIFTY FMCG":        "^CNXFMCG",
+        "NIFTY PSU BANK":    "^CNXPSUBANK",
+        "NIFTY METAL":       "^CNXMETAL",
+        "NIFTY ENERGY":      "^CNXENERGY",
+        "NIFTY REALTY":      "^CNXREALTY",
     }
     # India VIX yfinance alias (resolved through GLOBAL_SYMBOL_MAP)
     _VIX_ALIAS = "INDIAVIX"  # → ^INDIAVIX
@@ -102,7 +106,7 @@ class MarketDataAI:
         """
         import random
         from data_feeds.yahoo_feed import YahooFeed
-        random.seed(int(datetime.now().timestamp()) // 60)   # stable per minute
+        from market_intelligence import real_market_inputs as _rmi
 
         yf_feed   = YahooFeed()
         is_live   = yf_feed.is_live
@@ -148,16 +152,13 @@ class MarketDataAI:
                     "source":     "LIVE",
                 }
             else:
+                # No live quote: report it as MISSING with a neutral move. Never invent a price or a change.
                 base   = base_prices.get(full_name, 10000)
-                chg    = random.uniform(-0.02, 0.02)
-                ltp    = round(base * (1 + chg), 2)
                 indices_data[full_name] = {
-                    "symbol": full_name, "ltp": ltp,
-                    "open": base, "high": round(ltp * 1.005, 2),
-                    "low":  round(ltp * 0.995, 2), "close": base,
-                    "volume": random.randint(500_000, 5_000_000),
-                    "oi": 0, "change_pct": round(chg * 100, 2),
-                    "source": "SIM",
+                    "symbol": full_name, "ltp": base,
+                    "open": base, "high": base, "low": base, "close": base,
+                    "volume": 0, "oi": 0, "change_pct": 0.0,
+                    "source": "MISSING",
                 }
 
         # ── Fill remaining indices that aren't in _YF_INDEX_MAP ──────────
@@ -168,22 +169,21 @@ class MarketDataAI:
         for symbol in self.indices:
             if symbol not in indices_data:
                 base   = sim_base.get(symbol, 10000)
-                chg    = random.uniform(-0.02, 0.02)
-                ltp    = round(base * (1 + chg), 2)
                 indices_data[symbol] = {
-                    "symbol": symbol, "ltp": ltp,
-                    "open": base, "high": round(ltp * 1.005, 2),
-                    "low":  round(ltp * 0.995, 2), "close": base,
-                    "volume": random.randint(500_000, 5_000_000),
-                    "oi": 0, "change_pct": round(chg * 100, 2),
-                    "source": "SIM",
+                    "symbol": symbol, "ltp": base,
+                    "open": base, "high": base, "low": base, "close": base,
+                    "volume": 0, "oi": 0, "change_pct": 0.0,
+                    "source": "MISSING",
                 }
 
         # ── INDIA VIX — from batch results (no extra HTTP call) ──────────
         vix_q   = batch_quotes.get(self._VIX_ALIAS) if is_live else None
-        vix     = round(vix_q.ltp, 2) if (vix_q and vix_q.ltp and vix_q.ltp > 0) \
-                  else round(random.uniform(12, 25), 2)
-        vix_src = "LIVE" if (vix_q and vix_q.ltp and vix_q.ltp > 0) else "SIM"
+        if vix_q and vix_q.ltp and vix_q.ltp > 0:
+            vix, vix_src = round(vix_q.ltp, 2), "LIVE"
+            _rmi.remember_vix(vix)
+        else:
+            _lk = _rmi.last_known_vix()
+            vix, vix_src = (round(_lk["value"], 2), _lk["source"]) if _lk else (15.0, "DEFAULT")
 
         log.info(
             "[MarketDataAI] Key indices — NIFTY 50: %.2f (%s)  "
@@ -195,13 +195,17 @@ class MarketDataAI:
             vix, vix_src,
         )
 
+        _breadth = _rmi.advance_ratio()
+        _fii = _rmi.fii_dii_today()
         return {
             "indices":    indices_data,
             "vix":        vix,
             "vix_source": vix_src,
             "pcr":        self._fetch_live_pcr(random),
-            "breadth":    round(random.uniform(0.3, 0.8), 2),
-            "fii_dii":    self._fetch_fii_dii(),
+            # Real advance ratio of the latest complete session; 0.5 (neutral) when unavailable, never random.
+            "breadth":    _breadth["value"] if _breadth else 0.5,
+            "breadth_source": f"REAL_{_breadth['date']}" if _breadth else "NEUTRAL_DEFAULT",
+            "fii_dii":    self._fetch_fii_dii(_fii),
             "timestamp":  datetime.now().isoformat(),
             "data_source": "LIVE" if is_live else "SIM",
         }
@@ -276,12 +280,8 @@ class MarketDataAI:
             fallback_pct,
         )
 
-    def _fetch_fii_dii(self) -> Dict[str, float]:
-        """Fetch FII/DII institutional flow data (simulated)."""
-        import random
-        return {
-            "fii_buy":  round(random.uniform(2000, 8000), 2),
-            "fii_sell": round(random.uniform(2000, 7000), 2),
-            "dii_buy":  round(random.uniform(1500, 6000), 2),
-            "dii_sell": round(random.uniform(1500, 5000), 2),
-        }
+    def _fetch_fii_dii(self, real: Optional[Dict[str, float]] = None) -> Dict[str, float]:
+        """FII/DII cash-market flows in INR crore from NSE's public API. Empty when unavailable (never simulated)."""
+        if not real:
+            return {}
+        return {k: real[k] for k in ("fii_buy", "fii_sell", "dii_buy", "dii_sell")}
