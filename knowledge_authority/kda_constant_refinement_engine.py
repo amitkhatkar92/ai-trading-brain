@@ -96,6 +96,9 @@ ACTOR = "KDA-CRE-001"   # automated actor identity (no human name), mirrors RHV-
 _ROOT       = Path(__file__).parent.parent
 _STORE_DIR  = _ROOT / "data" / "kda_cre"
 _DATASET_PATH   = _STORE_DIR / "kda_outcome_dataset.jsonl"      # cached decision+outcome join
+# DTA-KDA-V2-001: options/index-style KDA records (premium as "entry price", index ATR) are not equity
+# decisions and must never feed the constants' evidence.
+_INDEX_SYMBOLS = frozenset({"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "BANKEX"})
 _OVERRIDES_PATH = _STORE_DIR / "active_constant_overrides.json"  # live values, read by KDA
 _STATE_PATH     = _STORE_DIR / "refinement_state.json"           # per-constant scheduling state
 _LEDGER_PATH    = _STORE_DIR / "constant_change_ledger.jsonl"     # append-only audit trail
@@ -330,6 +333,8 @@ def refresh_outcome_dataset() -> Dict[str, Any]:
             decision_id = d.get("decision_id")
             if not decision_id or decision_id in seen_ids:
                 continue
+            if str(d.get("symbol", "")).upper() in _INDEX_SYMBOLS:      # DTA-KDA-V2-001: options-style records
+                continue
             trading_date = str(d.get("timestamp", ""))[:10] or None
             if not trading_date or trading_date > cutoff:
                 summary["skipped_too_recent"] += 1
@@ -371,7 +376,8 @@ def refresh_outcome_dataset() -> Dict[str, Any]:
 
 def _load_dataset(min_date: Optional[str] = None) -> List[Dict[str, Any]]:
     rows = _read_jsonl(_DATASET_PATH)
-    rows = [r for r in rows if r.get("status") == "OUTCOME_COMPLETE" and r.get("direction_correct") is not None]
+    rows = [r for r in rows if r.get("status") == "OUTCOME_COMPLETE" and r.get("direction_correct") is not None
+            and str(r.get("symbol", "")).upper() not in _INDEX_SYMBOLS]
     if min_date:
         rows = [r for r in rows if r.get("trading_date", "") >= min_date]
     return rows

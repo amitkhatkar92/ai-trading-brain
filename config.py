@@ -100,6 +100,11 @@ ENABLE_RISK_STATE_GATES = os.getenv("ENABLE_RISK_STATE_GATES", "true").lower() =
 # Candidate ordering by 12-1 momentum + 20-day proximity (opportunity_engine/score_v2.py). Orders only; KDA still
 # decides. Also falls back to the legacy score automatically if the shadow bench shows v2 clearly worse.
 ENABLE_SCORE_V2 = os.getenv("ENABLE_SCORE_V2", "true").lower() == "true"
+# KDA v2 conviction (knowledge_authority/kda_v2.py): the live conviction that ranks trades in the capital engine,
+# correlation filter, execution filter and the final position cap, and scales size, comes from 12-1 momentum
+# instead of the evidence count. The original conviction stays in the shadow bench; automatic fallback to it
+# if the bench shows v2 clearly worse.
+ENABLE_KDA_V2 = os.getenv("ENABLE_KDA_V2", "true").lower() == "true"
 # Broker holdings no tracked order accounts for are adopted under carry governance and exited by
 # carry expiry (execution_engine/order_manager.py::adopt_untracked_holdings). List any symbol that
 # is deliberately held outside this system (a manual long-term holding) to exempt it.

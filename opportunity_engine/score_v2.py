@@ -97,10 +97,11 @@ def _results(component: str, bench_dir: str) -> Dict[str, float]:
     return {d: sum(v) / len(v) for d, v in by.items()}
 
 
-def bench_verdict(bench_dir: str = BENCH_DIR) -> Dict[str, Any]:
-    """Paired by date: v2 top-20 minus legacy top-20, 5-session excess. Verdict from the evidence policy."""
+def bench_verdict(bench_dir: str = BENCH_DIR, new_component: str = NEW_COMPONENT,
+                  old_component: str = OLD_COMPONENT) -> Dict[str, Any]:
+    """Paired by date: new top-N minus old top-N, 5-session excess. Verdict from the evidence policy."""
     from research_governance.evidence_policy import mean_verdict, UNDECIDED
-    new, old = _results(NEW_COMPONENT, bench_dir), _results(OLD_COMPONENT, bench_dir)
+    new, old = _results(new_component, bench_dir), _results(old_component, bench_dir)
     diffs = [(new[d] - old[d]) * 100 for d in sorted(set(new) & set(old))]
     if len(diffs) < MIN_DATES_FOR_VERDICT:
         return {"dates": len(diffs), "needs": MIN_DATES_FOR_VERDICT, "mean_diff_pct": None, "verdict": UNDECIDED}

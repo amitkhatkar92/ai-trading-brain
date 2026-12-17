@@ -332,6 +332,21 @@
       "decision": "UNDECIDED",
       "next_action": "Compare kda_buys_all@5d and @20d in the [EvidenceStatus] line. Changing the live carry horizon needs owner approval.",
       "status": "SHADOW"
+    },
+    {
+      "id": "kda_v2_momentum_conviction",
+      "module": "knowledge_authority/kda_v2.py",
+      "objective": "Rank trades (capital engine, correlation filter, execution filter, final position cap) and scale their size by a 12-1 momentum conviction (6.5 + 3.0 x momentum percentile) instead of KDA's evidence-count conviction and the Debate score, neither of which predicts outcomes.",
+      "baseline": "Legacy KDA conviction (7 or 8 by sample size, plus a win-rate term, only for VALIDATED/DECISION_ELIGIBLE; 0 otherwise) and the Debate score for the final cap.",
+      "started": "2026-12-18",
+      "observations": "KDA audit (6,348 unique BUYs, 75 days): authority, sample count, stability and its own expected move have rank correlation about 0 with 5- and 20-session excess return; KDA says BUY on about 95% of candidates. Debate score vs outcome: 0.002 (381 debated BUYs, 374 approved). Momentum: top fifth +0.68% per 5 sessions (t 2.8). Entry hour has no effect (every scan hour +0.46 to +0.61% 5-session excess).",
+      "validation_period": "Shadow bench daily: kda_rank_v2_top5 vs kda_rank_legacy_top5 at 5 and 20 sessions; 15 dates for a 5-session verdict.",
+      "success_criteria": "Paired daily difference (v2 minus legacy) clearly positive (t >= 1.7 over >= 15 dates): keep, and consider using momentum in KDA's direction view.",
+      "failure_criteria": "Clearly negative over >= 15 dates (t <= -1.7): the system returns to the legacy conviction by itself. In between: UNDECIDED, v2 stays on (it orders and scales size inside the legacy 6.5-9.5 range; it removes no trade).",
+      "decision_date": "2027-01-15",
+      "decision": "UNDECIDED",
+      "next_action": "Read the [EvidenceStatus] kda_v2 line. Not built because the data shows no benefit: a veto on KDA's own non-positive expected move (those BUYs did as well as the rest) and a directional stability fix (would invalidate the running KDA-CRE shadow test of the stability constant).",
+      "status": "LIVE_SCORED"
     }
   ]
 }

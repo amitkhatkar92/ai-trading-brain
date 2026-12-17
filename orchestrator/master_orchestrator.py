@@ -204,7 +204,14 @@ def _rank_and_split_by_position_cap(
     if not enabled:
         return list(approved_decisions), []
     available = max(0, max_positions - open_positions)
-    ranked = sorted(approved_decisions, key=lambda t: t[1].confidence_score, reverse=True)
+    # DTA-KDA-V2-001: the Debate score approved 374 of 381 BUYs and has no rank correlation with outcomes
+    # (0.002), so the cap ranks by the v2 (12-1 momentum) conviction where a signal carries it; Debate score
+    # is the fallback and the tie-break, so signals without momentum rank exactly as before.
+    try:
+        from knowledge_authority.kda_v2 import rank_key as _v2_key
+        ranked = sorted(approved_decisions, key=lambda t: _v2_key(t[0], t[1]), reverse=True)
+    except Exception:
+        ranked = sorted(approved_decisions, key=lambda t: t[1].confidence_score, reverse=True)
     return ranked[:available], ranked[available:]
 
 
@@ -1271,6 +1278,12 @@ class MasterOrchestrator:
                 _kda_approved_syms = {s.symbol for s in enriched_signals}
                 _kda_strat_map     = {s.symbol: s for s in enriched_signals}
                 for _kda_sig in signals:
+                    # DTA-KDA-V2-001 (root cause of 715 garbage KDA records, 2.3% of the ledger): options and
+                    # spread signals carry a premium as "entry price" and the index ATR, so the equity KDA
+                    # produced targets like -21,458 and an "expected move" of 99.8%, and polluted the evidence
+                    # base. They have their own gates (OptionsRiskEngine); KDA does not evaluate them.
+                    if _kda_sig.signal_type in (_SigType.OPTIONS, _SigType.SPREAD):
+                        continue
                     _is_approved   = _kda_sig.symbol in _kda_approved_syms
                     _enr_sig       = _kda_strat_map.get(_kda_sig.symbol, _kda_sig)
                     _kda_strat_ctx = {
@@ -1344,6 +1357,13 @@ class MasterOrchestrator:
                             _kda_sig.confidence_source = "KDA_CONVICTION_OVERRIDE"
                     else:
                         _kda_sig.kda_conviction = None
+                    # DTA-KDA-V2-001: keep the legacy conviction, and where v2 applies (equity BUY with a
+                    # momentum percentile) make the 12-1 momentum conviction the live one. Fail-open.
+                    try:
+                        from knowledge_authority import kda_v2 as _kv2
+                        _kv2.apply(_kda_sig, _r.get("kda_decision"))
+                    except Exception:
+                        pass
 
                 # ── Build merged signal list (KDA union StrategyLab) ─────────
                 # Phase 1: annotate and keep StrategyLab-approved signals.
@@ -1455,6 +1475,12 @@ class MasterOrchestrator:
 
                 enriched_signals = _merged
 
+                # DTA-KDA-V2-001: once a day, log the v2 and legacy top-5 rankings to the shadow bench.
+                try:
+                    from knowledge_authority import kda_v2 as _kv2b
+                    _kv2b.log_shadow_pair(enriched_signals)
+                except Exception:
+                    pass
                 # ── DTA-PLAN-SHADOW-001 (approved plan, 2026-12-04): BUY candidates with no empirical
                 # evidence (KDA fell back to ATR-derived target/stop) move to the shadow bench instead
                 # of trading. Measured: these were 66% of KDA decisions with about zero excess return

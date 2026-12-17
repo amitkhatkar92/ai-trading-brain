@@ -25,7 +25,7 @@ UNIVERSE_N = 500
 STEP = 0.30
 MIN_N = 30
 LONG_HOLD = 20
-LONG_HORIZON_PREFIXES = ("rank_", "kda_buys")
+LONG_HORIZON_PREFIXES = ("rank_", "kda_buys", "kda_rank_")
 
 
 def _path(component: str, out_dir: str) -> str:

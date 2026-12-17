@@ -680,6 +680,8 @@ class KnowledgeDecisionPipeline:
             try:
                 kda_rec = KDADecisionRecord.from_dict(rec_dict)
                 sym = kda_rec.symbol or rec_dict.get("symbol", "?")
+                if str(sym).upper() in {"NIFTY", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY", "SENSEX", "BANKEX"}:
+                    continue            # DTA-KDA-V2-001: options-style record, not an equity decision
                 if sym in _bars_cache:
                     bars = _bars_cache[sym]
                 elif _fetches_done >= _MAX_SYMBOL_FETCHES_PER_RUN:

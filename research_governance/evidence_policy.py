@@ -119,6 +119,12 @@ def evidence_report() -> Dict[str, Any]:
                 s = sb.summary(comp, hold=hold)
                 sel[f"{comp}@{hold}d"] = {"resolved": s.get("resolved"), "mean_excess_pct": s.get("mean_excess_pct"), "verdict": s.get("verdict")}
         out["selection_bench"] = sel
+        from knowledge_authority import kda_v2 as kv
+        out["kda_v2"] = {**s2.bench_verdict(s2.BENCH_DIR, kv.NEW_COMPONENT, kv.OLD_COMPONENT), "in_use": kv.enabled()}
+        for hold in (sb.HOLD, sb.LONG_HOLD):
+            for comp in (kv.NEW_COMPONENT, kv.OLD_COMPONENT):
+                s = sb.summary(comp, hold=hold)
+                sel[f"{comp}@{hold}d"] = {"resolved": s.get("resolved"), "mean_excess_pct": s.get("mean_excess_pct"), "verdict": s.get("verdict")}
     except Exception:
         pass
     return out

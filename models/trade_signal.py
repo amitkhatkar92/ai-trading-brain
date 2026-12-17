@@ -83,6 +83,11 @@ class TradeSignal:
     authorization_source: Optional[str]  = None  # "KDA" | "STRATEGY_LAB" | "BOTH"
     kda_decision:         Optional[str]  = None  # e.g. "KNOWLEDGE_BUY"
     kda_conviction:       Optional[float] = None # KDA-owned standardized conviction score (0.0 – 10.0)
+    # DTA-KDA-V2-001: the original (pre-v2) conviction is kept on the signal and in the shadow bench;
+    # kda_conviction_source says which one kda_conviction currently holds ("LEGACY" | "V2_MOMENTUM").
+    kda_conviction_legacy: Optional[float] = None
+    kda_conviction_source: str            = "LEGACY"
+    momentum_pct:         Optional[float] = None # 12-1 month momentum percentile (0..1) among the scan's candidates
     knowledge_authority_score: Optional[float] = None # KDA-owned multi-angle composite authority score (0.0 – 1.0)
     kda_evidence_state:   Optional[str]  = None  # e.g. "DECISION_ELIGIBLE"
     kda_target:           Optional[float] = None  # KDA empirical target (may differ from target_price)

@@ -1109,6 +1109,8 @@ def _prepared_watchlist() -> List[Dict[str, Any]]:
                 "_atr14":           c.get("atr14", 0.0),  # V2 conviction decay
                 "_base_ltp":        c.get("base_ltp", 0.0),
                 "data_trust_score": round(_trust_score, 2), # Patch 7: observational only
+                # DTA-KDA-V2-001: momentum percentile from the scan (market_scanner / score_v2); None when absent
+                "mom_pct":          c.get("mom_pct"),
             })
 
         _pu_t_loop_ms = (time.monotonic() - _pu_t_lp0) * 1000  # P1 diagnostic
@@ -1755,6 +1757,10 @@ class EquityScannerAI:
                                                extra_strategies=extra_strats)
             if sig:
                 sig.scanner_score = float(sig.confidence)
+                try:
+                    sig.momentum_pct = stock.get("mom_pct")        # DTA-KDA-V2-001
+                except Exception:
+                    pass
             try:
                 if _pit_recorder is not None:
                     _pit_recorder.record_scanner_result(
