@@ -996,6 +996,9 @@ class BacktestingAI:
                     evolved = json.load(f)
                 for name, params in evolved.items():
                     if params.get("approved") and name not in _BACKTEST_CACHE:
+                        from strategy_lab.evolved_filter import is_trusted
+                        if not is_trusted(params):
+                            continue
                         xmkt  = float(params.get("cross_market_rate", 1.0))
                         wf    = float(params.get("wf_consistency", 1.0))
                         ovfit = float(params.get("overfitting_ratio", 1.0))

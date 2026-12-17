@@ -250,9 +250,12 @@ class GlobalDataAI:
                     filtered = {k: v for k, v in raw.items() if k in valid_fields}
                     return GlobalSnapshot(timestamp=datetime.now(), **filtered)
             except Exception as exc:
-                log.debug("[GlobalDataAI] Live feed unavailable (%s) — using simulation", exc)
+                log.warning("[GlobalDataAI] Live feed unavailable (%s) — neutral snapshot (no simulated numbers)", exc)
+                return self._neutral_snapshot()
+            log.warning("[GlobalDataAI] Live feed returned no data — neutral snapshot (no simulated numbers)")
+            return self._neutral_snapshot()
 
-        # ── Simulation fallback (original logic) ──────────────────────
+        # ── Simulation (only when live data is switched off, i.e. development) ──────
         return self._simulated_data()
 
     def _simulated_data(self) -> GlobalSnapshot:

@@ -54,6 +54,8 @@ log = get_logger(__name__)
 
 # ── Min rows before mining (build more via append or bootstrap) ─────────────
 MIN_DB_ROWS_TO_MINE = 100
+MIN_RESOLVED_ROWS = 600       # rows with a real forward return before mining is attempted
+TRAIN_FRACTION = 0.70         # time-ordered: mine on the first 70%, verify on the later 30%
 
 
 class EdgeDiscoveryEngine:
@@ -105,36 +107,41 @@ class EdgeDiscoveryEngine:
 
         # ── STEP 1: Update feature database ────────────────────────────
         db = load_feature_db()
-        if len(db) < MIN_DB_ROWS_TO_MINE // 2:
-            log.info("[EDE] Feature DB insufficient (%d rows) — bootstrapping…", len(db))
-            db = bootstrap_feature_db(n=600)
-        else:
+        # DTA-EDGE-OOS-001: the former bootstrap generated synthetic rows whose "forward return" was computed FROM
+        # the features, so mining them only recovered the generator's own formula. No synthetic data any more.
+        if len(db) >= MIN_DB_ROWS_TO_MINE // 2:
             new_rows = self._append_current_features(snapshot, db)
             if new_rows:
                 db = db + new_rows
                 save_feature_db(db)
                 log.info("[EDE] Added %d new feature rows. DB size: %d", len(new_rows), len(db))
 
-        # ── STEP 2: Mine patterns ───────────────────────────────────────
-        if len(db) < MIN_DB_ROWS_TO_MINE:
-            log.info("[EDE] Still insufficient data (%d / %d). Skipping mine pass.",
-                     len(db), MIN_DB_ROWS_TO_MINE)
-            return "Edge discovery skipped — insufficient data."
+        # ── STEP 2: Mine patterns on the TRAIN part, test on a later HOLDOUT ──
+        # Unresolved rows carry a 0.0 placeholder return (filled in later, if ever); counting them taught the
+        # miner that "not yet known" means "no profit". Only resolved rows are used, in time order.
+        resolved = [r for r in db if r.get("forward_return") not in (0.0, None)]
+        if any(r.get("ts") for r in resolved):
+            resolved.sort(key=lambda r: r.get("ts") or "")
+        if len(resolved) < MIN_RESOLVED_ROWS:
+            log.info("[EDE] Only %d resolved rows (need %d). Skipping mine pass.", len(resolved), MIN_RESOLVED_ROWS)
+            return "Edge discovery skipped — insufficient resolved data."
+        split = int(len(resolved) * TRAIN_FRACTION)
+        train, holdout = resolved[:split], resolved[split:]
 
-        patterns = self.pattern_miner.mine(db)
+        patterns = self.pattern_miner.mine(train)
         if not patterns:
             log.info("[EDE] No qualifying patterns found this cycle.")
             return "No qualifying patterns found."
 
-        log.info("[EDE] Discovered %d patterns.", len(patterns))
+        log.info("[EDE] Discovered %d patterns on %d train rows (holdout %d).", len(patterns), len(train), len(holdout))
 
         # ── STEP 3: Generate candidates ─────────────────────────────────
         candidates = self.candidate_generator.generate(patterns)
         if not candidates:
             return "No candidate strategies generated."
 
-        # ── STEP 4: Backtest ────────────────────────────────────────────
-        candidates, bt_results = self.strategy_tester.test(candidates, db)
+        # ── STEP 4: Backtest (out of sample on the holdout) ─────────────
+        candidates, bt_results = self.strategy_tester.test(candidates, train, holdout=holdout)
 
         # ── STEP 5: Rank + persist ──────────────────────────────────────
         n_promoted, n_deprecated = self.ranking_engine.update(candidates, bt_results)

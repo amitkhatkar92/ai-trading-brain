@@ -257,6 +257,9 @@ class MetaStrategyController:
                 evolved = json.load(f)
             for name, params in evolved.items():
                 if params.get("approved"):
+                    from strategy_lab.evolved_filter import is_trusted
+                    if not is_trusted(params):
+                        continue
                     base = params.get("base_strategy", "")
                     if base:
                         self._evolved_bases[name] = base

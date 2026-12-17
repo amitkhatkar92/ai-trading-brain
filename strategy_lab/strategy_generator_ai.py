@@ -138,6 +138,9 @@ class StrategyGeneratorAI:
             added = 0
             for name, params in evolved.items():
                 if params.get("approved") and name not in STRATEGY_PARAMS:
+                    from strategy_lab.evolved_filter import is_trusted
+                    if not is_trusted(params):
+                        continue
                     # Inherit min_rr and max_loss_pct from the base strategy,
                     # but honour any explicit values stored in the JSON first.
                     base = params.get("base_strategy", "Breakout_Volume")

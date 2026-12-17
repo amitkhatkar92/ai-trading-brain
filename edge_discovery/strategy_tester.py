@@ -44,6 +44,7 @@ MAX_DRAWDOWN        = 0.25    # slightly relaxed — position sizing controls re
 MIN_WF_CONSISTENCY  = 0.50    # ≥ half of WF folds positive (was 0.55)
 WF_FOLDS            = 5
 TRAIN_RATIO         = 0.70
+HOLDOUT_MIN_MATCHES = 30      # holdout rows a pattern must match before its hit rate can count as evidence
 
 # Legacy alias — kept for BacktestResult field used in display
 MIN_AVG_RETURN_R    = MIN_EXPECTANCY_R
@@ -65,6 +66,9 @@ class BacktestResult:
     avg_win_r:       float      = 0.0
     avg_loss_r:      float      = 0.0
     fat_tail_pct:    float      = 0.0   # fraction of trades producing 3R+
+    holdout_n:       int        = 0
+    holdout_precision: Optional[float] = None
+    holdout_base_rate: Optional[float] = None
 
     def summary_line(self) -> str:
         status = "✅ PASS" if self.passes_gate else f"❌ FAIL [{', '.join(self.failure_reasons[:2])}]"
@@ -93,9 +97,15 @@ class StrategyTester:
         self,
         candidates: List[CandidateStrategy],
         feature_db: List[Dict[str, Any]],
+        holdout: Optional[List[Dict[str, Any]]] = None,
     ) -> Tuple[List[CandidateStrategy], List[BacktestResult]]:
         """
         Run all candidates through the backtest pipeline.
+
+        `holdout` (DTA-EDGE-OOS-001): rows NOT used to mine the patterns (later in time). When given, walk-forward
+        folds come from `feature_db` and every out-of-sample statistic from `holdout` only, and a candidate is
+        approved only if its holdout hit rate is clearly above the holdout base rate. Without it the old
+        in-sample behaviour applies (the patterns were mined on the same rows, so it proves nothing).
 
         Returns:
             (updated_candidates, results)  — candidates with approved flag set
@@ -107,8 +117,11 @@ class StrategyTester:
         results: List[BacktestResult] = []
 
         for cand in candidates:
-            res = self._run_backtest(cand, feature_db)
+            res = self._run_backtest(cand, feature_db, holdout)
             cand.approved = res.passes_gate
+            cand.oos_verified = bool(res.passes_gate and holdout is not None)
+            cand.holdout_n, cand.holdout_precision, cand.holdout_base_rate = (
+                res.holdout_n, res.holdout_precision, res.holdout_base_rate)
             results.append(res)
             log.info("[StrategyTester] %s", res.summary_line())
 
@@ -123,12 +136,16 @@ class StrategyTester:
         self,
         cand: CandidateStrategy,
         db: List[Dict[str, Any]],
+        holdout: Optional[List[Dict[str, Any]]] = None,
     ) -> BacktestResult:
         """Full walk-forward + OOS backtest pipeline for one candidate."""
-        # Split: first 80% for WF, last 20% as OOS holdout
-        split_idx = int(len(db) * 0.80)
-        wf_data   = db[:split_idx]
-        oos_data  = db[split_idx:]
+        if holdout is not None:
+            wf_data, oos_data = db, holdout
+        else:
+            # Split: first 80% for WF, last 20% as OOS holdout
+            split_idx = int(len(db) * 0.80)
+            wf_data   = db[:split_idx]
+            oos_data  = db[split_idx:]
 
         # Walk-forward folds
         wf_fold_results: List[bool] = []
@@ -150,7 +167,7 @@ class StrategyTester:
         # OOS stats
         oos_returns = self._returns_on_subset(cand, oos_data)
         n_oos = len(oos_returns)
-        if n_oos < 5:
+        if n_oos < 5 and holdout is None:
             oos_returns = self._returns_on_subset(cand, db)
             n_oos = len(oos_returns)
 
@@ -200,6 +217,20 @@ class StrategyTester:
         if wf_consistency < MIN_WF_CONSISTENCY:
             failures.append(f"wf={wf_consistency:.0%}<{MIN_WF_CONSISTENCY:.0%}")
 
+        # Holdout precision (DTA-EDGE-OOS-001): the miner's own target (forward return >= its threshold) must be hit
+        # clearly more often than the holdout's base rate (exact binomial, alpha 1% for the ~20 patterns per run).
+        h_prec = h_base = None
+        if holdout is not None:
+            from research_governance.evidence_policy import proportion_verdict, GOOD
+            from .pattern_miner import FORWARD_RETURN_THRESHOLD as _TH
+            hits = sum(1 for r in oos_returns if r >= _TH)
+            all_h = [row.get("forward_return", 0.0) for row in holdout]
+            h_base = sum(1 for x in all_h if x >= _TH) / len(all_h) if all_h else None
+            h_prec = hits / n_oos if n_oos else None
+            if h_base is None or proportion_verdict(hits, n_oos, h_base, min_n=HOLDOUT_MIN_MATCHES, alpha=0.01) != GOOD:
+                failures.append(f"holdout_prec={h_prec if h_prec is None else round(h_prec, 2)} not clearly above "
+                                f"base={h_base if h_base is None else round(h_base, 2)} (n={n_oos})")
+
         return BacktestResult(
             strategy_name    = cand.name,
             passes_gate      = len(failures) == 0,
@@ -215,6 +246,9 @@ class StrategyTester:
             avg_win_r        = round(avg_win_r, 4),
             avg_loss_r       = round(avg_loss_r, 4),
             fat_tail_pct     = round(fat_tail_pct, 4),
+            holdout_n        = n_oos if holdout is not None else 0,
+            holdout_precision= h_prec,
+            holdout_base_rate= h_base,
         )
 
     def _rows_matching_conditions(

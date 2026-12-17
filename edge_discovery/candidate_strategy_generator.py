@@ -96,10 +96,18 @@ class CandidateStrategy:
     created_at:      str                    = field(
         default_factory=lambda: datetime.now().isoformat())
     approved:        bool                   = False   # set by strategy_tester
+    oos_verified:    bool                   = False   # True only when approved on a held-out period (DTA-EDGE-OOS-001)
+    holdout_n:       int                    = 0
+    holdout_precision: Optional[float]      = None
+    holdout_base_rate: Optional[float]      = None
 
     def to_strategy_params(self) -> Dict[str, Any]:
         """Return a STRATEGY_PARAMS-compatible dict."""
         return {
+            "oos_verified":     self.oos_verified,
+            "holdout_n":        self.holdout_n,
+            "holdout_precision": self.holdout_precision,
+            "holdout_base_rate": self.holdout_base_rate,
             "min_rr":           self.min_rr,
             "max_loss_pct":     self.max_loss_pct,
             "stop_loss_pct":    self.stop_loss_pct,
