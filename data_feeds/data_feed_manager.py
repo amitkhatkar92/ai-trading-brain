@@ -1021,7 +1021,7 @@ class DataFeedManager:
             "NIKKEI", "HANGSENG",
             "USDINR", "DXY", "EURUSD",
             "GOLD", "CRUDE_WTI", "CRUDE_BRENT",
-            "VIX", "US10Y",
+            "VIX", "US10Y", "SILVER",
         ]
         # Batch fetch
         quotes = self.get_multiple_quotes(symbols)
@@ -1055,8 +1055,11 @@ class DataFeedManager:
             "usdinr_change":   chg("USDINR"),
             "dxy_level":       q("DXY"),          # was "dxy" — field name fix
             "dxy_change":      chg("DXY"),
-            "eurusd":          q("EURUSD"),
+            "eurusd_rate":     q("EURUSD"),       # was "eurusd" — not a GlobalSnapshot field, silently dropped
+            "eurusd_change":   chg("EURUSD"),
             # Commodities
+            "silver_price":    q("SILVER"),
+            "silver_change":   chg("SILVER"),
             "gold_price":      q("GOLD"),
             "gold_change":     chg("GOLD"),
             "crude_wti":       q("CRUDE_WTI"),
@@ -1066,6 +1069,8 @@ class DataFeedManager:
             # Vol / Bonds
             "cboe_vix":        q("VIX"),          # was "vix" — field name fix
             "us10y_yield":     q("US10Y"),         # was "us_10y_yield" — field name fix
+            # ^TNX is quoted in percent, so a change of x% of a 4.9% yield is 4.9 * x basis points
+            "us10y_change_bps": round(q("US10Y") * chg("US10Y"), 1),
             # India — prefer DhanFeed (has real VIX + USDINR); fallback to yfinance/NSE
             "india_vix":       (self.dhan.get_ltp("INDIAVIX") if self.dhan.is_live else 0)
                                or (self.nse.get_quote("INDIAVIX").ltp

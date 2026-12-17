@@ -113,8 +113,11 @@ class EdgeDiscoveryEngine:
             new_rows = self._append_current_features(snapshot, db)
             if new_rows:
                 db = db + new_rows
+            n_res = self.resolve_forward_returns(db)
+            if new_rows or n_res:
                 save_feature_db(db)
-                log.info("[EDE] Added %d new feature rows. DB size: %d", len(new_rows), len(db))
+                log.info("[EDE] Added %d new feature rows, resolved %d next-session returns. DB size: %d",
+                         len(new_rows), n_res, len(db))
 
         # ── STEP 2: Mine patterns on the TRAIN part, test on a later HOLDOUT ──
         # Unresolved rows carry a 0.0 placeholder return (filled in later, if ever); counting them taught the
@@ -212,15 +215,58 @@ class EdgeDiscoveryEngine:
 
     def enrich_with_outcomes(self, symbol: str, outcome_return: float) -> None:
         """
-        Called by the learning engine after a trade closes to back-fill
-        the actual forward return into the feature DB.
+        DEPRECATED no-op (DTA-EDGE-OOS-001). It wrote a closed trade's rupee P&L divided by entry price, over a
+        different holding period, into the latest unresolved row of that symbol, so labels were mixed horizons and
+        wrong units. Labels are now the next-session return from real prices: see resolve_forward_returns().
         """
-        db = load_feature_db()
-        for row in reversed(db):
-            if row.get("symbol") == symbol and row.get("forward_return") == 0.0:
-                row["forward_return"] = outcome_return
-                break
-        save_feature_db(db)
+        return
+
+    def resolve_forward_returns(self, db: List[Dict[str, Any]], db_path: str = os.path.join("data", "market_behavior.db")) -> int:
+        """Fill the 0.0 placeholder of rows whose next trading session now exists in ohlcv_daily:
+        forward_return = next close / close on the row's date - 1 (the definition the resolved rows already use).
+        Mutates `db`, returns the number of rows resolved. Never raises."""
+        try:
+            import sqlite3
+            todo = [r for r in db if r.get("forward_return") in (0.0, None) and r.get("symbol") and r.get("ts")]
+            if not todo:
+                return 0
+            alias = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK"}
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+            try:
+                syms = sorted({alias.get(r["symbol"], r["symbol"] if r["symbol"].endswith(".NS") else r["symbol"] + ".NS") for r in todo})
+                first = min(r["ts"][:10] for r in todo)
+                bars: Dict[str, List[tuple]] = {}
+                for i in range(0, len(syms), 800):
+                    chunk = syms[i:i + 800]
+                    ph = ",".join("?" * len(chunk))
+                    for s, d, c in con.execute(
+                            f"SELECT symbol, trade_date, close FROM ohlcv_daily WHERE symbol IN ({ph}) AND trade_date >= ? "
+                            f"ORDER BY symbol, trade_date", chunk + [first]):
+                        if c and c > 0:
+                            bars.setdefault(s, []).append((d, c))
+            finally:
+                con.close()
+            import bisect
+            n = 0
+            for r in todo:
+                key = alias.get(r["symbol"], r["symbol"] if r["symbol"].endswith(".NS") else r["symbol"] + ".NS")
+                seq = bars.get(key)
+                if not seq:
+                    continue
+                dates = [d for d, _ in seq]
+                day = r["ts"][:10]
+                i = bisect.bisect_left(dates, day)
+                if i >= len(dates) - 1 or dates[i] != day:
+                    continue
+                ret = seq[i + 1][1] / seq[i][1] - 1
+                if abs(ret) >= 0.25 or ret == 0.0:      # split/demerger step, or an exact 0.0 that would read as unresolved
+                    continue
+                r["forward_return"] = round(ret, 6)
+                n += 1
+            return n
+        except Exception as exc:
+            log.debug("[EDE] resolve_forward_returns failed: %s", exc)
+            return 0
 
     def _hot_register_strategies(self, candidates: List) -> None:
         """

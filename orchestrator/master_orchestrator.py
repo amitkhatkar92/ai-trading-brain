@@ -5840,6 +5840,13 @@ class MasterOrchestrator:
         except Exception as _rb_exc:
             log.warning("[RankBench] failed (non-critical): %s", _rb_exc)
 
+        # Regime probability model scored against what the market then did (read-only).
+        try:
+            from research_governance.regime_model_check import run_daily as _rm_run
+            _rm_run()
+        except Exception as _rm_exc:
+            log.warning("[RegimeModelCheck] failed (non-critical): %s", _rm_exc)
+
         # Real replay of each equity setup on price history, read by the StrategyLab backtest gate.
         try:
             from strategy_lab.real_replay import run_daily as _rr_run
