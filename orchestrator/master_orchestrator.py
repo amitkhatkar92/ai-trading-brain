@@ -5802,6 +5802,14 @@ class MasterOrchestrator:
         except Exception as _rm_exc:
             log.warning("[RiskModel] failed (non-critical): %s", _rm_exc)
 
+        # Selection audit follow-up: log what the legacy and v2 rankings (and KDA's BUYs) would have bought,
+        # scored by the shadow bench at 5 and 20 sessions. Read-only research.
+        try:
+            from shadow_bench.candidate_rank_bench import run_daily as _rb_run
+            _rb_run()
+        except Exception as _rb_exc:
+            log.warning("[RankBench] failed (non-critical): %s", _rb_exc)
+
     def _run_options_iv_snapshot(self) -> None:
         """DTA-OPTIONS-IV-001: after the close, log the ATM straddle and implied vol of a liquid F&O set
         and resolve matured snapshots. Read-only research; background thread; one chain call per 3 s

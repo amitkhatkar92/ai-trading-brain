@@ -109,6 +109,18 @@ def evidence_report() -> Dict[str, Any]:
                              "live_ic": h["ic"], "trusted": h["trusted"]}
     except Exception:
         pass
+    try:
+        from opportunity_engine import score_v2 as s2
+        from shadow_bench import bench as sb
+        out["score_v2"] = {**s2.bench_verdict(), "in_use": s2.enabled()}
+        sel = {}
+        for comp in (s2.OLD_COMPONENT, s2.NEW_COMPONENT, "kda_buys_all"):
+            for hold in (sb.HOLD, sb.LONG_HOLD):
+                s = sb.summary(comp, hold=hold)
+                sel[f"{comp}@{hold}d"] = {"resolved": s.get("resolved"), "mean_excess_pct": s.get("mean_excess_pct"), "verdict": s.get("verdict")}
+        out["selection_bench"] = sel
+    except Exception:
+        pass
     return out
 
 

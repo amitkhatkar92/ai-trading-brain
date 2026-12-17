@@ -32,7 +32,7 @@ DATA_DIR = ROOT / "data" / "positional_research"
 RANKS_FILE = "latest_ranks.json"
 STATE_FILE = "sleeve_state.json"
 
-MAX_NAMES = 2                  # sleeve capacity (own lane, not part of MAX_POSITIONS)
+MAX_NAMES = int(os.getenv("MOMENTUM_MAX_NAMES", 2))   # sleeve capacity (own lane, not part of MAX_POSITIONS); raising it is a risk-limit decision
 NOTIONAL_INR = float(os.getenv("MOMENTUM_NOTIONAL_INR", 4500))   # per name; about 9% of Rs 50k
 STOP_PCT = 0.12                # disaster stop (see evidence above: wider is better, risk bounds it)
 TARGET_PCT = 0.60              # effectively none; keeps the risk/reward gate satisfied
@@ -43,7 +43,7 @@ ENTRY_NOT_AFTER = (11, 30)
 MAX_ENTRY_GAP_PCT = 8.0        # skip a name already this far from the prior close
 CONFIDENCE = 7.0               # RiskManagerAI/DecisionEngine floor is 6.5; the pick is rule-based, not scored
 SHADOW_NEXT = 3                # the next names in rank are logged to the shadow bench for comparison
-RISK_CAP_INR = float(os.getenv("MOMENTUM_MAX_OPEN_RISK_INR", 1200))   # sleeve's own open-risk cap (2 x 12% of up to 4.95k)
+RISK_CAP_INR = float(os.getenv("MOMENTUM_MAX_OPEN_RISK_INR", 600 * MAX_NAMES))   # sleeve's own open-risk cap (about 12% of up to 4.95k per name)
 
 
 def enabled() -> bool:

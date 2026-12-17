@@ -97,6 +97,9 @@ ENABLE_TREND_EXPOSURE_CAP = os.getenv("ENABLE_TREND_EXPOSURE_CAP", "true").lower
 # Risk-state forecast (research_governance/market_context.py): stressed weeks (expected moves ~2x) block
 # short-volatility option structures. Rollback: ENABLE_RISK_STATE_GATES=false.
 ENABLE_RISK_STATE_GATES = os.getenv("ENABLE_RISK_STATE_GATES", "true").lower() == "true"
+# Candidate ordering by 12-1 momentum + 20-day proximity (opportunity_engine/score_v2.py). Orders only; KDA still
+# decides. Also falls back to the legacy score automatically if the shadow bench shows v2 clearly worse.
+ENABLE_SCORE_V2 = os.getenv("ENABLE_SCORE_V2", "true").lower() == "true"
 # Broker holdings no tracked order accounts for are adopted under carry governance and exited by
 # carry expiry (execution_engine/order_manager.py::adopt_untracked_holdings). List any symbol that
 # is deliberately held outside this system (a manual long-term holding) to exempt it.

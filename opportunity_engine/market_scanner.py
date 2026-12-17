@@ -192,6 +192,13 @@ def run_scan(universe_path: Optional[str] = None) -> bool:
         )
         return False
 
+    # ── DTA-SELECTION-V2-001: order by momentum + proximity (legacy floor membership kept) ──
+    try:
+        from opportunity_engine.score_v2 import apply_to_candidates as _apply_v2
+        _apply_v2(processed, MIN_PREPARED_SCORE)
+    except Exception as _v2_exc:
+        log.warning("[ScoreV2] skipped: %s", _v2_exc)
+
     # ── Apply concentration penalties ────────────────────────────────────────
     streak_counts = CandidateStore.get_consecutive_selection_counts()
     for r in processed:
@@ -986,6 +993,14 @@ def _compute_technical_context(
         # Base score: quality + momentum + setup proximity
         score = _compute_base_score(ltp, resistance, support, rsi, vol_ratio, atr14, atr_pct)
 
+        # DTA-SELECTION-V2-001: inputs for the v2 ordering (applied across candidates in run_scan)
+        try:
+            from opportunity_engine.score_v2 import momentum_12_1, proximity as _prox
+            mom_12_1 = momentum_12_1(close.tolist()) if len(close) >= 251 else None
+            prox_v = _prox(ltp, resistance, support)
+        except Exception:
+            mom_12_1, prox_v = None, 0.0
+
         # Conviction decay (used by premarket refiner)
         conviction_decay = 0.30 if "breakout" in buckets else 0.15
 
@@ -1005,6 +1020,8 @@ def _compute_technical_context(
             "atr_anchored":     atr_anchored,
             "buckets":          buckets,
             "score":            score,
+            "mom_12_1":         mom_12_1,
+            "proximity":        round(prox_v, 4),
             "conviction_decay": conviction_decay,
             "overnight_adjustment": 1.0,     # Phase F will populate this
             "valid_until_utc":  None,         # Phase G will populate this

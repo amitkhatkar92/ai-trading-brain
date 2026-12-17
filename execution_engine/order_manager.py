@@ -266,7 +266,7 @@ MAX_TOTAL_OPEN_RISK_INR   = float(os.getenv("MAX_TOTAL_OPEN_RISK_INR", 1500))
 # the short-horizon book, so it has its own cap and is excluded from the one above (otherwise two sleeve
 # names would consume the whole shared cap and starve every other lane).
 MOMENTUM_STRATEGY_NAME      = "Momentum_Positional"   # == positional_research.momentum_sleeve.STRATEGY_NAME
-MOMENTUM_MAX_OPEN_RISK_INR  = float(os.getenv("MOMENTUM_MAX_OPEN_RISK_INR", 1200))   # two names, each up to Rs 4.95k x 12%
+MOMENTUM_MAX_OPEN_RISK_INR  = float(os.getenv("MOMENTUM_MAX_OPEN_RISK_INR", 600 * int(os.getenv("MOMENTUM_MAX_NAMES", 2))))   # each name up to Rs 4.95k x 12%
 _LIVE_RESTORE_WINDOW_MOMENTUM_DAYS = 45   # 20 trading sessions plus holidays
 
 # ── Late-Day Entry Control (institutional time-based rules) ────────────────

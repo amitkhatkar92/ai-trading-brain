@@ -302,6 +302,36 @@
       "decision": "CONTINUE",
       "next_action": "Read data/research_governance/risk_model_ledger.jsonl and the [RiskModel] log lines. If live IC holds, keep as the primary risk state; if not, remove it from market_context and keep the flags.",
       "status": "LIVE_SCORED"
+    },
+    {
+      "id": "selection_score_v2",
+      "module": "opportunity_engine/score_v2.py",
+      "objective": "Order scanner candidates by 12-1 momentum (60%) and 20-day range proximity (40%) instead of the legacy hand-weighted score, which has no measured selection value.",
+      "baseline": "Legacy scanner score (top-fifth minus bottom-fifth +0.06% per 5 sessions, t 0.4).",
+      "started": "2026-12-17",
+      "observations": "History (300 liquid names, 2024-09..2026-12): momentum +0.68% per 5 sessions (t 2.8), proximity +0.43% (t 3.2); top-fifth momentum held 20 sessions +1.41% net vs -1.00% bottom fifth. On the production data the v2 top 20 differ from the legacy top 20 in 13 of 20 names; floor membership unchanged.",
+      "validation_period": "Live shadow bench: rank_v2_top20 vs rank_old_top20, scored at 5 and 20 sessions every day (15 dates needed for a verdict, about 3 weeks for the 5-session score).",
+      "success_criteria": "Paired daily difference (v2 minus legacy, 5-session excess) clearly positive (t >= 1.7 over >= 15 dates): keep, then consider widening its role.",
+      "failure_criteria": "Clearly negative over >= 15 dates (t <= -1.7): the scanner falls back to the legacy score automatically. Anything in between is UNDECIDED: v2 stays on (it only orders; KDA decides).",
+      "decision_date": "2027-01-14",
+      "decision": "UNDECIDED",
+      "next_action": "Read the [EvidenceStatus] selection_bench line. If clearly good, drop the legacy RSI/volatility parts from the floor too; if undecided, keep collecting.",
+      "status": "LIVE_SCORED"
+    },
+    {
+      "id": "kda_buys_20_session_hold",
+      "module": "shadow_bench/candidate_rank_bench.py",
+      "objective": "Find out whether KDA-approved BUYs earn more per round trip when held 20 sessions than at the live 5-session carry, since a round trip costs about 0.35% and the edge appears at 20 sessions.",
+      "baseline": "The same BUYs scored at 5 sessions (what the live carry lane roughly earns before exits).",
+      "started": "2026-12-17",
+      "observations": "KDA ledger Aug-Dec (about 6,300 unique BUY entries, 75 days): BUY beat the universe by +0.32% over 5 sessions (day-t 2.3) and +1.01% over 20 (day-t 3.2), gross. Exit-policy replays on those entries were mixed (entry-weighted favoured a 20-day no-stop hold by about 1.5% net; day-weighted pairing flipped sign), so the result is UNDECIDED, not a reason to change the live lane.",
+      "validation_period": "Shadow bench kda_buys_all at 5 and 20 sessions, daily; about 6 weeks for 20-session outcomes to accumulate.",
+      "success_criteria": "20-session mean excess minus 0.35% cost clearly above the 5-session figure (day-t >= 1.7 over >= 30 dates): propose a longer carry with a wide disaster stop for KDA BUYs to the owner.",
+      "failure_criteria": "20-session excess clearly not above the 5-session one: keep the 5-session carry.",
+      "decision_date": "2027-01-29",
+      "decision": "UNDECIDED",
+      "next_action": "Compare kda_buys_all@5d and @20d in the [EvidenceStatus] line. Changing the live carry horizon needs owner approval.",
+      "status": "SHADOW"
     }
   ]
 }

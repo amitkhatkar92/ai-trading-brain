@@ -24,10 +24,18 @@ HOLD = 5
 UNIVERSE_N = 500
 STEP = 0.30
 MIN_N = 30
+LONG_HOLD = 20
+LONG_HORIZON_PREFIXES = ("rank_", "kda_buys")
 
 
 def _path(component: str, out_dir: str) -> str:
     return os.path.join(out_dir, f"{component}.jsonl")
+
+
+def _results_path(component: str, out_dir: str, hold: int = HOLD) -> str:
+    """The default 5-session results keep their original file name; other horizons get a suffix."""
+    name = f"{component}.results.jsonl" if hold == HOLD else f"{component}.h{hold}.results.jsonl"
+    return os.path.join(out_dir, name)
 
 
 def _read(path: str) -> List[Dict]:
@@ -80,11 +88,11 @@ def _load_panel(db_path: str, since: str):
     return O, C, V
 
 
-def resolve(component: str, out_dir: str = OUT_DIR, db_path: str = DB_PATH) -> Dict:
-    """Score every unresolved row whose exit bar exists. Never raises."""
+def resolve(component: str, out_dir: str = OUT_DIR, db_path: str = DB_PATH, hold: int = HOLD) -> Dict:
+    """Score every unresolved row whose exit bar exists. Never raises. `hold` sessions after the next open."""
     try:
         rows = _read(_path(component, out_dir))
-        res_path = os.path.join(out_dir, f"{component}.results.jsonl")
+        res_path = _results_path(component, out_dir, hold)
         done = {(r["date"], r["symbol"], r["direction"]) for r in _read(res_path)}
         todo = [r for r in rows if (r["date"], r["symbol"], r["direction"]) not in done]
         if not todo:
@@ -97,17 +105,17 @@ def resolve(component: str, out_dir: str = OUT_DIR, db_path: str = DB_PATH) -> D
             if r["date"] not in dates:
                 continue
             i = dates.index(r["date"])
-            if i + 1 + HOLD > len(dates) - 1:
+            if i + 1 + hold > len(dates) - 1:
                 continue
             tick = r["symbol"] + ".NS"
             if tick not in O.columns:
                 continue
-            entry, exit_ = O.iloc[i + 1][tick], C.iloc[i + 1 + HOLD][tick]
+            entry, exit_ = O.iloc[i + 1][tick], C.iloc[i + 1 + hold][tick]
             if not (entry and exit_ and entry > 0 and exit_ > 0):
                 continue
             ret = exit_ / entry - 1
             liq = adv.iloc[i].rank(ascending=False) <= UNIVERSE_N
-            rets = (C.iloc[i + 1 + HOLD] / O.iloc[i + 1] - 1)[liq]
+            rets = (C.iloc[i + 1 + hold] / O.iloc[i + 1] - 1)[liq]
             rets = rets[rets.abs() < STEP]
             if abs(ret) >= STEP or len(rets) < 100:
                 continue
@@ -126,10 +134,10 @@ def resolve(component: str, out_dir: str = OUT_DIR, db_path: str = DB_PATH) -> D
         return {"status": "ERROR", "error": str(exc)}
 
 
-def summary(component: str, out_dir: str = OUT_DIR) -> Dict:
-    rows = _read(os.path.join(out_dir, f"{component}.results.jsonl"))
+def summary(component: str, out_dir: str = OUT_DIR, hold: int = HOLD) -> Dict:
+    rows = _read(_results_path(component, out_dir, hold))
     n = len(rows)
-    out: Dict = {"component": component, "logged": len(_read(_path(component, out_dir))), "resolved": n}
+    out: Dict = {"component": component, "hold": hold, "logged": len(_read(_path(component, out_dir))), "resolved": n}
     if n < 5:
         out["verdict"] = "COLLECTING"
         return out
@@ -165,4 +173,7 @@ def run_daily(out_dir: str = OUT_DIR, db_path: str = DB_PATH) -> Dict:
     for c in comps:
         resolve(c, out_dir, db_path)
         result[c] = summary(c, out_dir)
+        if c.startswith(LONG_HORIZON_PREFIXES):        # selection components are also scored at the horizon momentum pays
+            resolve(c, out_dir, db_path, hold=LONG_HOLD)
+            result[f"{c}@{LONG_HOLD}d"] = summary(c, out_dir, LONG_HOLD)
     return {"status": "OK", "components": result}
