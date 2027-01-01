@@ -302,3 +302,17 @@ def test_scan_hook_runs_after_the_v3_shadow_inside_the_post_market_scan():
     end = source.index("    def _run_premarket_refiner(self)")
     body = source[start:end]
     assert body.index("[V3Shadow] Phase D shadow failed") < body.index("run_pipeline_health_check")
+
+
+def test_late_booked_broker_exit_is_judged_on_the_day_it_happened(tmp_path, monkeypatch):
+    """CUPID: sold at 397.65 on 22 Dec, booked on 1 Jan when it traded near 228."""
+    seen = []
+    monkeypatch.setattr("data_integrity.session_close_reference.is_implausible_price",
+                        lambda symbol, price, today, db_path: seen.append(today) or False)
+    live = tmp_path / "live"
+    live.mkdir(parents=True, exist_ok=True)
+    ctx = _ctx(tmp_path)
+    row = {"event": "CLOSE", "symbol": "CUPID", "exit_price": 397.65, "timestamp": ctx.now.isoformat(),
+           "broker_exit_time": "2026-11-02T14:18:28"}
+    (live / "live_orders.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+    assert health.check_exit_prices(ctx)["status"] == "OK" and seen == ["2026-11-02"]

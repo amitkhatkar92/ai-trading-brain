@@ -248,7 +248,8 @@ def check_exit_prices(ctx: HealthContext) -> Dict[str, Any]:
                 continue
             checked += 1
             try:
-                price, day = float(row["exit_price"]), str(row["timestamp"])[:10]
+                # an exit the broker made earlier is judged on the day it happened, not the day it was booked
+                price, day = float(row["exit_price"]), str(row.get("broker_exit_time") or row["timestamp"])[:10]
             except (KeyError, TypeError, ValueError):
                 continue
             if is_implausible_price(row.get("symbol", ""), price, today=day,
