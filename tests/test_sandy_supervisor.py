@@ -59,7 +59,7 @@ def _fake_report(name, evidence_count=5):
     )
 
 
-_ALL_POLLER_LETTERS = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ") + ["AA", "AB"]
+_ALL_POLLER_LETTERS = list("ABCDEFGHIJKLMNOPQRSTUVWXYZ") + ["AA", "AB", "AC"]
 _ALL_POLLER_NAMES = [
     "_poll_options_ks_bridge", "_poll_ars_hypothesis_bridge", "_poll_pga_learning",
     "_poll_rejection_attribution", "_poll_production_readiness", "_poll_hkap_kde_bridge",
@@ -72,6 +72,7 @@ _ALL_POLLER_NAMES = [
     "_poll_validation_engine",
     "_poll_universe_selection_learning",
     "_poll_selection_engine",
+    "_poll_kda_position_review",
 ]
 
 

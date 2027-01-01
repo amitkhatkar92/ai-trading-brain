@@ -377,6 +377,21 @@
       "decision": "CONTINUE",
       "next_action": "Read low_momentum_buys@5d and @20d in the shadow bench. Rollback: CARRY_MIN_MOMENTUM_PCT=0.",
       "status": "LIVE"
+    },
+    {
+      "id": "kda_position_review",
+      "module": "knowledge_authority/position_review.py",
+      "objective": "KDA, not a clock, decides how long a carry position is held: hold while the stock is a leader, exit on a heavy-volume fall or lost leadership.",
+      "baseline": "The fixed live exit rules on the same entries (book fixed_rules).",
+      "started": "2027-01-01",
+      "observations": "Backtest on two price sources, same entries: fixed rules -30% a year on our own store (2025-26) and -32% over 11.5 years; KDA review +34% and +23% with the live 1.5 ATR stop kept. Settings chosen each year only from earlier data: +23% a year 2018-26 against -36%. Not yet forward tested.",
+      "validation_period": "40 sessions of paired books fed by the real entries that pass every gate.",
+      "success_criteria": "KDA minus fixed rules per 5 sessions clearly above 0 (t >= 1.7, at least 8 blocks).",
+      "failure_criteria": "Clearly below 0 on the same test.",
+      "decision_date": "2027-03-05",
+      "decision": "CONTINUE",
+      "next_action": "Read data/kda_lifecycle/status.json forward_test. If READY_FOR_OWNER_DECISION, ask the owner to set KDA_POSITION_AUTHORITY=live. Rollback: unset it.",
+      "status": "SHADOW"
     }
   ]
 }

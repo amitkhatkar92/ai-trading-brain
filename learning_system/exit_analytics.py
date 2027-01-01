@@ -61,6 +61,8 @@ _REASON_MAP: Dict[str, str] = {
     "early_loss":      "EARLY_LOSS",
     "REPLACEMENT":     "REPLACEMENT",
     "replacement":     "REPLACEMENT",
+    "KDA_SHOCK_DAY":   "THESIS_BROKEN",
+    "KDA_LEADERSHIP_LOST": "THESIS_BROKEN",
 }
 
 _PROFIT_GIVEBACK_THRESHOLD = 0.20  # pnl > 0 but < 20% of target move → giveback

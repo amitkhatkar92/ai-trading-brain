@@ -4225,6 +4225,12 @@ class OrderManager:
             # Secondary trigger: calendar ceiling breached (holiday-cluster guard).
             if age_td < max_carry and age_cal < _cal_ceil:
                 continue
+            try:
+                from knowledge_authority.position_review import manages as _kda_manages
+                if _kda_manages(rec):
+                    continue                # KDA reviews this position every evening; time alone does not end it
+            except Exception:
+                pass
             # Guard 2: require a validated live price from LTPGuard (set by check_all
             # earlier in _do_monitor).  has_live_ltp lives on PortfolioPosition.
             # If the price for this symbol was rejected by LTPGuard this cycle
@@ -5894,6 +5900,10 @@ class OrderManager:
                             _long = (ts >= today - timedelta(days=_LIVE_RESTORE_WINDOW_MOMENTUM_DAYS)
                                      and (row.get("strategy") == MOMENTUM_STRATEGY_NAME
                                           or event in ("CLOSE", "CANCELLED", "SESSION_EXPIRED", "REJECTED")))
+                            if not _long and event == "OPEN":
+                                # held longer by KDA's review: reviewed within the last days, so still open
+                                from knowledge_authority.position_review import authority, latest_review
+                                _long = authority() == "live" and latest_review(oid) is not None
                             if not _long:
                                 continue
                     except Exception:

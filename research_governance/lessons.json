@@ -336,6 +336,46 @@
       "lesson": "When the broker no longer holds a position, book the broker's own fill or keep the record open. Never book the current quote.",
       "evidence": "CUPID was stopped at the broker at 397.65 on 2026-12-22. The first restart after the rectification deploy booked it at the quote 228.89 (-Rs 2,040 instead of about -Rs 520), which tripped the 2% daily loss halt. No order was sent.",
       "action": "close_position and carry expiry use _close_at_broker_fill; the startup pass books broker exits before it evaluates stops."
+    },
+    {
+      "id": "L-2027-01-01-08",
+      "date": "2027-01-01",
+      "area": "exits",
+      "lesson": "Fixed short-horizon exits destroy the return of good entries. Early loss, breakeven, trailing and the session clock each cost money; the calendar is not evidence.",
+      "evidence": "11.5 years of split-adjusted prices (2015-2026, top-300 by traded value at each date, next-open trades, 0.45% round trip, 5 slots, 8 random entry orders among stocks in the top fifth by 12-1 momentum): live exit rules -35% a year and below the market in 12 of 12 years; fixed 5 sessions 0%, 20 sessions +15%, hold while the thesis stands +29%. With the live 1.5 ATR stop kept, +21%. The simulator gives the live rules -0.51% a trade; 78 real carry BUYs averaged -0.51%.",
+      "action": "knowledge_authority/position_review.py, shadow until the paired forward test decides."
+    },
+    {
+      "id": "L-2027-01-01-09",
+      "date": "2027-01-01",
+      "area": "exits",
+      "lesson": "Only two observations after entry predicted further loss: a fall above 1 ATR on twice normal volume, and momentum rank lost. Slow drift, new 20-day lows, low RSI and a week of lagging did not.",
+      "evidence": "Strong names after such a fall: -0.69% / -1.01% / -1.89% against peers at 5 / 10 / 20 sessions (t -2.5 to -3.0), same sign in 9 of 12 years. Selling below the 50-day average halved the result by cutting winners. In the last year the shock signal was neutral (+0.1%, undecided).",
+      "action": "judge() acts on those two only; calibrate() re-tests them nightly and suspends one that is clearly wrong."
+    },
+    {
+      "id": "L-2027-01-01-10",
+      "date": "2027-01-01",
+      "area": "selection",
+      "lesson": "The real carry losses were selection errors, not late exits.",
+      "evidence": "54 of 58 losing carry BUYs were outside the top fifth by momentum at entry (median rank 0.35). One of 58 showed a shock day before we sold. After EARLY_LOSS sales the stocks matched the market (+0.09% at 5 sessions, t 0.2). Refusing those entries would have saved Rs 3,252 of losses and forgone Rs 1,898 of gains.",
+      "action": "CARRY_MIN_MOMENTUM_PCT stays at 0.80."
+    },
+    {
+      "id": "L-2027-01-01-11",
+      "date": "2027-01-01",
+      "area": "research",
+      "lesson": "A learned continuation model added nothing over the two-fact rule.",
+      "evidence": "Walk-forward ridge on 14 features, retrained yearly 2018-2026: out-of-sample rank IC 0.009 (t 0.7); as an exit rule 15-19% a year against 26% for the rule on the same entries.",
+      "action": "Not built. Revisit only with new kinds of data."
+    },
+    {
+      "id": "L-2027-01-01-12",
+      "date": "2027-01-01",
+      "area": "risk",
+      "lesson": "The thesis rule wins rarely and its gains come from few long holds; drawdowns are the market's.",
+      "evidence": "With the 1.5 ATR stop: 27% of trades win, 31% end within 5 sessions, the 18% held beyond 60 sessions return +44% each. Maximum drawdown about -50 to -60%. Absolute returns are overstated (today's surviving stocks); the comparison between exit rules is not.",
+      "action": "Judge it on the paired books, not on win rate, and keep size unchanged."
     }
   ]
 }

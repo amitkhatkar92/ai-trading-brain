@@ -1531,6 +1531,11 @@ class MasterOrchestrator:
                     enriched_signals = _kept
                 except Exception as _mg_exc:
                     log.warning("[MomentumGate] skipped: %s", _mg_exc)
+                try:
+                    from knowledge_authority.position_review import log_entries as _kda_log_entries
+                    _kda_log_entries(enriched_signals)
+                except Exception:
+                    pass
 
                 try:
                     from audit.dta041_pit_discovery_evidence import get_pit_discovery_evidence_recorder
@@ -5031,6 +5036,18 @@ class MasterOrchestrator:
             except Exception as _ca_exc:
                 log.warning("[Monitor] check_all error: %s", _ca_exc, exc_info=True)
 
+            # ── Exits KDA decided at the last close (only when its position authority is live) ──
+            try:
+                from knowledge_authority.position_review import exits_due as _kda_exits_due
+                _kda_ltp = self.trade_monitor.get_resolved_prices()
+                for _ko, _kwhy in _kda_exits_due(self.order_manager.get_open_orders()):
+                    _kpx = _kda_ltp.get(_ko.symbol)
+                    if _kpx and self.order_manager.close_position(_ko.order_id, _kpx, reason=f"KDA_{_kwhy}"):
+                        self.trade_monitor.deregister(_ko.order_id)
+                        log.info("[KDAReview] EXIT executed: %s (%s)", _ko.symbol, _kwhy)
+            except Exception as _kd_exc:
+                log.warning("[KDAReview] exits skipped this cycle: %s", _kd_exc)
+
             # ── Deterministic carry-expiry check ──────────────────────────────
             # Carry expiry must be time-bound (every cycle) not restart-bound.
             # CRITICAL: pass get_resolved_prices() (LTPGuard-validated), NOT raw
@@ -5330,6 +5347,13 @@ class MasterOrchestrator:
                     _dr_extra = [s for s in _usl_pending() if s not in _dr_known]
                 except Exception:
                     _dr_extra = []
+                # A held stock that leaves the universe still needs prices, or KDA's review goes blind on it.
+                try:
+                    from knowledge_authority.position_review import symbols_to_refresh as _kda_syms
+                    _dr_known = set(_dr_symbols) | set(_dr_extra)
+                    _dr_extra += [s for s in _kda_syms(self.order_manager.get_open_orders()) if s not in _dr_known]
+                except Exception:
+                    pass
                 if _dr_symbols:
                     # OHLCV — incremental fetch; lookback_days=90 ensures new
                     # symbols get enough history for the 30-row scanner minimum.
@@ -5346,7 +5370,7 @@ class MasterOrchestrator:
                     )
                     if _dr_extra:
                         log.info("[OIOS] refreshed %d extra symbol(s) still needed by "
-                                 "unresolved universe-learning snapshots.", len(_dr_extra))
+                                 "unresolved universe-learning snapshots or held positions.", len(_dr_extra))
                     log.info(
                         "[OIOS] ohlcv_daily refresh: ok=%d failed=%d rows_new=%d gaps=%d",
                         len(_ohlcv_res.symbols_ok),
@@ -5875,6 +5899,16 @@ class MasterOrchestrator:
             _rb_run()
         except Exception as _rb_exc:
             log.warning("[RankBench] failed (non-critical): %s", _rb_exc)
+
+        # KDA re-judges every open position on the day's close: hold while its thesis stands, exit when broken.
+        # Acts only when config.KDA_POSITION_AUTHORITY is "live"; otherwise recorded and compared in shadow.
+        try:
+            from knowledge_authority.position_review import run_daily as _kr_run
+            _kr = _kr_run(self.order_manager.get_open_orders())
+            log.info("[KDAReview] authority=%s reviewed=%s suspended=%s forward_test=%s", _kr.get("authority"),
+                     _kr.get("reviewed"), _kr.get("suspended"), _kr.get("forward_test"))
+        except Exception as _kr_exc:
+            log.warning("[KDAReview] failed (non-critical): %s", _kr_exc)
 
         # Regime probability model scored against what the market then did (read-only).
         try:

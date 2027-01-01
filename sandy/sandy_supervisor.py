@@ -137,6 +137,7 @@ class SandySupervisor:
             self._poll_capital_risk_engine,
             self._poll_cle_fingerprint_refinement,
             self._poll_validation_engine,
+            self._poll_kda_position_review,
             self._poll_universe_selection_learning,
             self._poll_selection_engine,
         ]
@@ -601,6 +602,24 @@ class SandySupervisor:
                     f"({len(history)} report(s) recorded).",
             raw=latest,
         )
+
+    def _poll_kda_position_review(self) -> AgentHealthReport:
+        """KDA's nightly HOLD/EXIT calls on open positions and their paired test against the fixed exit rules."""
+        import json
+        import os
+        name = "KDA Position Review (hold/exit decisions)"
+        try:
+            with open(os.path.join("data", "kda_lifecycle", "status.json"), encoding="utf-8") as fh:
+                s = json.load(fh)
+        except (OSError, ValueError):
+            return AgentHealthReport(name=name, category=BASELINE_LOOP, stage="NO DATA YET", evidence_count=0,
+                                     summary="First review runs after the next market close.")
+        t = s["forward_test"]
+        return AgentHealthReport(
+            name=name, category=BASELINE_LOOP, stage=f"{s['authority'].upper()} / {t['status']}", evidence_count=t["blocks"],
+            summary=f"As of {s['as_of']}: {s['reviewed'] or 'no new reviews'}. Forward test {t['blocks']}/{t['needs_blocks']} "
+                    f"blocks, KDA minus fixed rules {t['mean_diff_pct_per_5_sessions']}% per 5 sessions.",
+            raw=s)
 
     def _poll_rsl_001(self) -> AgentHealthReport:
         from scripts.knowledge_system.ranking_adjustment_engine_001 import get_active_adjustments_status

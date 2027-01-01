@@ -100,6 +100,11 @@ def build_report(today: date, capital: float, closed: List[Dict[str, Any]], open
         market = describe(market_state())
     except Exception:
         market = ""
+    try:
+        from knowledge_authority.position_review import describe as kda_view
+        market = "\n".join(x for x in (market, kda_view()) if x)
+    except Exception:
+        pass
     return daily_report_text(f"{today:%a} {today.day} {today:%b}", capital, closed, open_pos, risk,
                              tomorrow_notes(today), attention, market)
 

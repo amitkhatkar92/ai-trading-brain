@@ -70,6 +70,15 @@ _SELECTION_ENGINE_STRATEGY = "Selection_Engine"   # == selection_engine.settings
 _MOMENTUM_STRATEGY = "Momentum_Positional"        # == positional_research.momentum_sleeve.STRATEGY_NAME (asserted in tests)
 
 
+def _kda_manages(order: Any) -> bool:
+    """KDA's position review replaces the fixed exits of this position (only when its authority is live)."""
+    try:
+        from knowledge_authority.position_review import manages
+        return manages(order)
+    except Exception:
+        return False
+
+
 class TradeMonitor:
     """
     Monitors open positions tick-by-tick (or on each polling cycle)
@@ -567,6 +576,8 @@ class TradeMonitor:
         unrealised  = (ltp - entry) if is_long else (entry - ltp)
         r_multiple  = unrealised / risk
 
+        if _kda_manages(order):
+            return "close_sl" if is_long and ltp <= sl else None
         if getattr(order, "strategy", "") == _MOMENTUM_STRATEGY:
             # DTA-MOMENTUM-SLEEVE-001: the tested rule is a plain 20-session hold with a wide disaster
             # stop. Breakeven, trailing, target expansion and profit extension would change the thing
@@ -796,6 +807,8 @@ class TradeMonitor:
         # may simply be closed.  Genuine stop-loss hits still fire through
         # _evaluate() which is called before this method.
         _dg_stale = self._dg_stale_count.get(oid, 0)
+        if _kda_manages(order):
+            return None
         if getattr(order, "strategy", "") in (_SELECTION_ENGINE_STRATEGY, _MOMENTUM_STRATEGY):
             # DTA-SELECTION-ENGINE-001: the engine's evidence is a fixed clock exit (entry 10:00, exit
             # 14:00, no intraday stop). TIME_STALE / EARLY_LOSS would end the hold on ordinary noise in

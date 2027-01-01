@@ -109,6 +109,10 @@ ENABLE_KDA_V2 = os.getenv("ENABLE_KDA_V2", "true").lower() == "true"
 # rest go to the shadow bench. Two years, point-in-time top-300, next-open entry, net of measured costs (0.49%
 # at a Rs 7k ticket): the other four fifths lose 0.52% per trade (t -1.9). 0 switches the rule off.
 CARRY_MIN_MOMENTUM_PCT = float(os.getenv("CARRY_MIN_MOMENTUM_PCT", 0.80))
+# Who decides how long a carry position is held (knowledge_authority/position_review.py). "shadow": the fixed rules
+# trade, KDA's nightly HOLD/EXIT calls are recorded and compared. "live": KDA's calls replace the early-loss,
+# breakeven, trailing, target and session-count exits of carry BUYs; the initial stop always stands.
+KDA_POSITION_AUTHORITY = os.getenv("KDA_POSITION_AUTHORITY", "shadow")
 # Broker holdings no tracked order accounts for are adopted under carry governance and exited by
 # carry expiry (execution_engine/order_manager.py::adopt_untracked_holdings). List any symbol that
 # is deliberately held outside this system (a manual long-term holding) to exempt it.

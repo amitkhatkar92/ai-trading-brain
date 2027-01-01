@@ -17,6 +17,8 @@ _REASONS = {
     "SESSION_EXPIRED": "planned exit: holding period ended",
     "SELECTION_ENGINE_TIME_EXIT": "planned 14:00 exit (intraday trade)",
     "EOD_INTRADAY_SQUAREOFF": "end-of-day close of an intraday position",
+    "KDA_SHOCK_DAY": "KDA exit: heavy-volume fall broke the reason to hold",
+    "KDA_LEADERSHIP_LOST": "KDA exit: no longer among the strong stocks",
     "LATE_CAP_SWAP": "replaced by a stronger signal",
     "REPLACEMENT": "replaced by a stronger signal",
     "EMERGENCY_CLOSE": "emergency close",
