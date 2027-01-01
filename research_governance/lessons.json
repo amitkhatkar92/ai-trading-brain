@@ -328,6 +328,14 @@
       "lesson": "Judge strategies on broker fills and billed charges. The journal booked quoted exit prices and an older brokerage model, and carry expiries gross.",
       "evidence": "100 trades matched to fills: journal -Rs 3,694, true -Rs 1,973 (gross -Rs 229, charges Rs 1,744).",
       "action": "data/reconciliation/trade_truth.json feeds the scorecard, sleeves, decision quality, sleeve stop rule and scale-up gate."
+    },
+    {
+      "id": "L-2027-01-01-07",
+      "date": "2027-01-01",
+      "area": "execution",
+      "lesson": "When the broker no longer holds a position, book the broker's own fill or keep the record open. Never book the current quote.",
+      "evidence": "CUPID was stopped at the broker at 397.65 on 2026-12-22. The first restart after the rectification deploy booked it at the quote 228.89 (-Rs 2,040 instead of about -Rs 520), which tripped the 2% daily loss halt. No order was sent.",
+      "action": "close_position and carry expiry use _close_at_broker_fill; the startup pass books broker exits before it evaluates stops."
     }
   ]
 }

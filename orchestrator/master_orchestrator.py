@@ -4618,6 +4618,13 @@ class MasterOrchestrator:
             len(restored),
         )
 
+        # Exits the broker executed while this process was down are booked first, at the broker's price.
+        try:
+            if self.order_manager.book_broker_stop_fills():
+                restored = self.order_manager.get_open_orders()
+        except Exception as _bsf_exc:
+            log.warning("[PostRestoreGovernance] broker exit booking failed: %s", _bsf_exc)
+
         # Measure monitoring gap: time since last successful _do_monitor call.
         _gap_sec = 0
         if self._last_monitor_ts is not None:

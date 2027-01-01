@@ -174,6 +174,43 @@ def test_exit_is_found_before_the_instrument_list_has_loaded(make):
     assert om._find_broker_exit(rec, datetime.now())[0] == 397.65
 
 
+def test_startup_exit_of_a_flat_position_books_the_broker_fill_not_the_quote(make, tmp_path):
+    """2027-01-01 13:28: the startup stop check booked the live quote (228.89) for a 397.65 sale."""
+    broker = Broker(history=[history()])
+    om = make(broker)
+    om._risk_guardian = MagicMock()
+    rec = add(om, days=24)
+    assert om.close_position("O1", 228.89, reason="STOP_HIT")
+    assert broker.orders == [] and journal(tmp_path)[-1]["exit_price"] == 397.65
+    om._risk_guardian.record_trade_result.assert_not_called()
+    assert rec.status == "closed"
+
+
+def test_flat_position_without_a_known_fill_stays_open_and_sends_nothing(make):
+    broker = Broker()
+    om = make(broker)
+    rec = add(om, days=24)
+    assert om.close_position("O1", 228.89, reason="STOP_HIT") is False
+    assert broker.orders == [] and rec.status == "open" and "CUPID" in om._portfolio.positions
+
+
+def test_carry_expiry_of_a_flat_position_books_the_broker_fill(make, tmp_path):
+    broker = Broker(history=[history()])
+    om = make(broker)
+    add(om, days=60)
+    assert om.check_and_expire_carries({"CUPID": 228.89}) == 1
+    assert broker.orders == [] and journal(tmp_path)[-1]["exit_price"] == 397.65
+
+
+def test_exit_made_today_is_found_in_the_order_book(make):
+    om = make(Broker())
+    om._broker.get_order_list = lambda: {"data": [
+        {"orderId": "S", "securityId": "18520", "transactionType": "SELL", "orderStatus": "TRADED", "filledQty": 9,
+         "averageTradedPrice": 410.0, "updateTime": datetime.now().isoformat()[:19]}]}
+    rec = add(om, days=3)
+    assert om._find_broker_exit(rec, datetime.now())[0] == 410.0
+
+
 @pytest.mark.parametrize("rows", [[], [history(qty=5)], [history(side="BUY")],
                                   [history(when=datetime.now() - timedelta(days=40))]])
 def test_missing_position_without_a_matching_fill_is_left_open(make, rows):

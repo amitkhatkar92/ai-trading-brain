@@ -82,11 +82,19 @@ _PRESENT_RESP = {"status": "success", "data": [
 ]}
 
 
+def _broker_sold(broker, price):
+    """The broker's own sale, as its trade history reports it (a flat position is booked at this price)."""
+    fill = {"securityId": "7145", "customSymbol": "Anand Rathi", "transactionType": "SELL", "tradedQuantity": 2,
+            "tradedPrice": price, "exchangeTime": (datetime.now() + timedelta(seconds=2)).isoformat()[:19], "orderId": "X"}
+    broker._dhan.get_trade_history.side_effect = lambda a, b, page: {"data": [fill] if page == 0 else []}
+
+
 class TestClosePositionPhantomGuard:
     def test_t01_skips_broker_order_when_broker_confirms_absent(self):
         broker = MagicMock()
         broker.get_positions.return_value = _ABSENT_RESP
         broker.get_portfolio.return_value = _ABSENT_RESP
+        _broker_sold(broker, 2190.8)
         om = _make_om_live_with_broker(broker)
         _insert_open_order(om)
         with patch("data_feeds.dhan_feed.DHAN_SECURITY_MAP", _SEC_MAP):
@@ -126,6 +134,7 @@ class TestCarryExpiryPhantomGuard:
         broker = MagicMock()
         broker.get_positions.return_value = _ABSENT_RESP
         broker.get_portfolio.return_value = _ABSENT_RESP
+        _broker_sold(broker, 2190.8)
         om = _make_om_live_with_broker(broker)
         old_placed = datetime.now() - timedelta(days=10)
         _insert_open_order(om, product_type="CNC", placed_at=old_placed)

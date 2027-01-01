@@ -1674,16 +1674,7 @@ class OrderManager:
                 for rec in recs:
                     if rec.quantity > missing:
                         continue
-                    fill = self._find_broker_exit(rec, now)
-                    if fill is None:
-                        log.warning("[MissingPosition] %s %s: the broker does not hold these %d shares and no "
-                                    "exit fill was found yet. Left open for the next audit.",
-                                    sym, rec.order_id, rec.quantity)
-                        continue
-                    price, when = fill
-                    near_stop = rec.stop_loss > 0 and abs(price / rec.stop_loss - 1.0) <= 0.015
-                    if self.close_position(rec.order_id, price, reason="STOP_HIT" if near_stop else "BROKER_EXIT",
-                                           already_exited=True, exit_time=when):
+                    if self._close_at_broker_fill(rec, now):
                         missing -= rec.quantity
                         resolved.append(rec.order_id)
                         current.pop(sym, None)
@@ -1692,12 +1683,50 @@ class OrderManager:
             log.warning("[MissingPosition] failed (non-critical): %s", exc)
         return resolved
 
+    def _close_at_broker_fill(self, rec: "OrderRecord", now: Optional[datetime] = None) -> bool:
+        """Record a position the broker no longer holds at the price the broker sold (or covered) it.
+
+        Returns False and changes nothing when that fill cannot be found. The current quote is never
+        used instead: on 2027-01-01 it booked CUPID at 228.89 although the broker had sold at 397.65
+        ten days earlier, and the false loss tripped the daily loss halt."""
+        try:
+            fill = self._find_broker_exit(rec, now or datetime.now())
+        except Exception as exc:
+            log.warning("[MissingPosition] %s %s: exit lookup failed: %s", rec.symbol, rec.order_id, exc)
+            fill = None
+        if fill is None:
+            log.warning("[MissingPosition] %s %s: the broker does not hold these %d shares and no exit fill was "
+                        "found yet. Left open for the next check.", rec.symbol, rec.order_id, rec.quantity)
+            return False
+        price, when = fill
+        near_stop = rec.stop_loss > 0 and abs(price / rec.stop_loss - 1.0) <= 0.015
+        return self.close_position(rec.order_id, price, reason="STOP_HIT" if near_stop else "BROKER_EXIT",
+                                   already_exited=True, exit_time=when)
+
+    def _todays_broker_fills(self) -> List[Dict[str, Any]]:
+        """Executed orders of today's order book, in the trade-history shape (the history lags a day)."""
+        resp = self._broker._dhan.get_order_list()
+        rows = resp.get("data") if isinstance(resp, dict) else resp
+        out = []
+        for o in rows if isinstance(rows, list) else []:
+            if isinstance(o, dict) and str(o.get("orderStatus", "")).upper() == "TRADED":
+                out.append({"order_id": str(o.get("orderId", "")), "security_id": str(o.get("securityId", "")),
+                            "side": o.get("transactionType"), "qty": int(o.get("filledQty") or o.get("quantity") or 0),
+                            "price": float(o.get("averageTradedPrice") or 0.0),
+                            "time": str(o.get("exchangeTime") or o.get("updateTime") or "")})
+        return [f for f in out if f["qty"] > 0 and f["price"] > 0 and f["time"]]
+
     def _find_broker_exit(self, rec: "OrderRecord", now: datetime) -> Optional[tuple]:
         """(price, time) of the broker fill that closed this record, or None."""
         from analysis.broker_pnl_reconciliation import fetch_broker_trades
         if not rec.placed_at:
             return None
         trades = fetch_broker_trades(self._broker, rec.placed_at.date(), now.date())
+        try:
+            known = {t["order_id"] for t in trades}
+            trades += [f for f in self._todays_broker_fills() if f["order_id"] not in known]
+        except Exception as exc:
+            log.debug("[MissingPosition] today's order book unavailable: %s", exc)
         # The entry order in the same history names the security, so this does not depend on the
         # instrument list, which loads in the background after a start (or may fail to load).
         sec_id = next((t["security_id"] for t in trades if t["order_id"] == rec.order_id), None) \
@@ -1845,14 +1874,9 @@ class OrderManager:
                         "close; no order sent.", rec.symbol, order_id, exit_price, reason)
             _exit_order_id = (_broker_stop_id if exit_time is None else "") or "BROKER_EXIT"
         elif _phantom_exit:
-            log.warning(
-                "[PhantomExitGuard] %s %s — broker confirms NO open position "
-                "(already flattened, most likely by its own auto square-off). "
-                "Skipping reversing order to avoid opening a naked position; "
-                "marking internal record closed only.",
-                rec.symbol, order_id,
-            )
-            _exit_order_id = "PHANTOM_ALREADY_FLAT"
+            log.warning("[PhantomExitGuard] %s %s: the broker holds no such position, so no exit order is sent "
+                        "(it would open a naked position). Recording the broker's own exit.", rec.symbol, order_id)
+            return self._close_at_broker_fill(rec)
         else:
             _sl_id = rec.sl_order_id
             self._cancel_broker_sl(rec)
@@ -4307,12 +4331,14 @@ class OrderManager:
                         # close_position() — never fire a reversing order
                         # against a position the broker has already closed.
                         if self._broker_confirms_no_open_position(rec.symbol):
-                            log.warning(
-                                "[CarryExpiry][PhantomExitGuard] %s %s — broker "
-                                "confirms NO open position. Skipping CNC exit "
-                                "order; recording close only.",
-                                rec.symbol, oid,
-                            )
+                            log.warning("[CarryExpiry][PhantomExitGuard] %s %s: the broker holds no such position. "
+                                        "No order sent; recording the broker's own exit.", rec.symbol, oid)
+                            rec.status, rec.governance_state = "open", "ACTIVE_CARRY"
+                            if self._close_at_broker_fill(rec):
+                                rec.governance_state = "CLOSED"
+                                self._closed_ids_today.add(oid)
+                                expired += 1
+                            continue
                         else:
                             self._cancel_broker_sl(rec)
                             _cnc_close_dir = "SELL" if rec.direction == "BUY" else "BUY"
