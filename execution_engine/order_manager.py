@@ -324,6 +324,7 @@ class OrderRecord:
     # e.g. restored after a restart). Feed symbol follow-through (best/worst excursion).
     mfe_price:         float = 0.0   # highest validated price since entry
     mae_price:         float = 0.0   # lowest validated price since entry
+    exit_price:        float = 0.0   # price the close was booked at (the fill, not the trigger)
     # Calendar date (ISO) a broker-side stop-loss was last (re)placed by ensure_broker_stop_losses().
     # Broker stop orders are DAY orders, so one placed on an earlier day no longer exists.
     sl_placed_date:    str   = ""
@@ -1925,6 +1926,7 @@ class OrderManager:
 
         rec.status       = "closed"
         rec.pnl          = round(pnl, 2)
+        rec.exit_price   = exit_price
         rec.closed_at    = exit_time or datetime.now()
         rec.close_reason = reason          # stamp exit reason for downstream classification
         self._portfolio.realised_pnl += pnl

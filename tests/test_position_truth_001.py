@@ -186,6 +186,17 @@ def test_startup_exit_of_a_flat_position_books_the_broker_fill_not_the_quote(mak
     assert rec.status == "closed"
 
 
+def test_analytics_use_the_booked_price_not_the_trigger(make):
+    from trade_monitoring.trade_monitor import TradeMonitor
+    om = make(Broker(history=[history()]))
+    rec = add(om, days=24)
+    monitor = TradeMonitor()
+    monitor._order_manager = om
+    monitor._analytics = MagicMock()
+    assert monitor._act("O1", rec, 228.89, "close_sl")
+    assert monitor._analytics.record_closed_trade.call_args[0][1] == 397.65
+
+
 def test_flat_position_without_a_known_fill_stays_open_and_sends_nothing(make):
     broker = Broker()
     om = make(broker)

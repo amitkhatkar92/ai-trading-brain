@@ -954,7 +954,10 @@ class TradeMonitor:
                 )
                 return False
 
-        # Record in performance analytics layer (only for an exit that really happened)
+        # Record in performance analytics layer (only for an exit that really happened), at the booked price
+        booked = getattr(order, "exit_price", 0.0)
+        if isinstance(booked, (int, float)) and booked > 0:
+            ltp = booked
         try:
             self._analytics.record_closed_trade(
                 order, ltp, action, self._adaptive_reasons.get(oid), bool(self._extended.get(oid, False))
