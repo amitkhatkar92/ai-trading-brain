@@ -28,6 +28,8 @@ _IST_SHIFT_S = 19800
 def _journal_rows(path: str = JOURNAL_PATH) -> List[Dict]:
     """Closed trades from the live order journal (authoritative: it includes carry-expiry closes,
     which the exit analytics never recorded). One row per CLOSE event, dated in IST."""
+    from analysis.broker_pnl_reconciliation import load_trade_truth
+    truth = load_trade_truth()
     rows: List[Dict] = []
     seen = set()
     try:
@@ -49,7 +51,11 @@ def _journal_rows(path: str = JOURNAL_PATH) -> List[Dict]:
                 if key in seen:
                     continue
                 seen.add(key)
-                rows.append({"trading_date": day, "pnl": float(r["pnl"]), "reason": r.get("reason") or "",
+                # Broker fills and billed charges when known: the journal booked quoted exit prices and, before
+                # mid-November, a brokerage model that overstated losses (-3,694 against a true -1,973).
+                fact = truth.get(str(r.get("order_id")))
+                rows.append({"trading_date": day, "pnl": float(fact["net"] if fact else r["pnl"]),
+                             "pnl_source": "BROKER" if fact else "JOURNAL", "reason": r.get("reason") or "",
                              "strategy": r.get("strategy") or "", "symbol": r.get("symbol") or "",
                              "direction": r.get("direction") or ""})
     except OSError:

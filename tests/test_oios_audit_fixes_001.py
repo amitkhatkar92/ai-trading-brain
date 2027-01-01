@@ -47,13 +47,14 @@ def conn():
 
 def test_ensure_trading_calendar_marks_weekends_and_verified_holidays_and_is_idempotent(conn):
     first = ensure_trading_calendar(conn)
-    assert first["rows"] == 365 and first["from"] == "2026-01-01" and first["to"] == "2026-12-31"
+    assert first["rows"] == 730 and first["from"] == "2026-01-01" and first["to"] == "2027-12-31"
     assert not is_trading_day(conn, "2026-11-10")          # Diwali Balipratipada
     assert not is_trading_day(conn, "2026-11-14")          # Saturday
     assert is_trading_day(conn, "2026-11-11")
+    assert not is_trading_day(conn, "2027-01-26")          # Republic Day
     assert count_trading_days(conn, "2026-11-09", "2026-11-12") == 2
     ensure_trading_calendar(conn)
-    assert conn.execute("SELECT COUNT(*) FROM trading_calendar").fetchone()[0] == 365
+    assert conn.execute("SELECT COUNT(*) FROM trading_calendar").fetchone()[0] == 730
 
 
 def test_ensure_trading_calendar_never_raises(monkeypatch):

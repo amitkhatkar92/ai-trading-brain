@@ -52,3 +52,16 @@ def test_lessons_file_is_complete():
     for x in data["lessons"]:
         for k in ("id", "date", "area", "lesson", "evidence", "action"):
             assert str(x.get(k, "")).strip(), (x.get("id"), k)
+
+
+def test_a_discontinued_experiment_is_stopped_and_nothing_else(tmp_path):
+    import json
+    import pytest
+    from research_governance import governor as g
+    path = tmp_path / "r.json"
+    path.write_text(json.dumps({"experiments": [{"id": "a", "decision": "DISCONTINUE"}, {"id": "b", "decision": "UNDECIDED"}]}))
+    with pytest.raises(g.ExperimentStopped):
+        g.require_running("a", str(path))
+    g.require_running("b", str(path))
+    g.require_running("unknown", str(path))
+    g.require_running("a", str(tmp_path / "missing.json"))

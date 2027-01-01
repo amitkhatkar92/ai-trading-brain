@@ -158,7 +158,7 @@ class TestD12001CarryExpiryRecordsTrade:
 
         assert len(rg.trade_results) == 1
         pnl, won = rg.trade_results[0]
-        assert pnl == pytest.approx(600.0)   # (2060-2000)*10
+        assert pnl == pytest.approx(600.0 - om._round_trip_cost(rec, 2060.0), abs=0.01)   # (2060-2000)*10
         assert won is True
 
     def test_T003_losing_carry_reports_won_false(self, tmp_path):
@@ -175,7 +175,7 @@ class TestD12001CarryExpiryRecordsTrade:
 
         assert len(rg.trade_results) == 1
         pnl, won = rg.trade_results[0]
-        assert pnl == pytest.approx(-500.0)  # (1950-2000)*10
+        assert pnl == pytest.approx(-500.0 - om._round_trip_cost(rec, 1950.0), abs=0.01)  # (1950-2000)*10
         assert won is False
 
     def test_T004_short_carry_pnl_sign_is_inverted(self, tmp_path):
@@ -194,7 +194,7 @@ class TestD12001CarryExpiryRecordsTrade:
         assert len(rg.trade_results) == 1
         pnl, won = rg.trade_results[0]
         # SHORT: profit when price falls
-        assert pnl == pytest.approx(200.0)  # (2000-1980)*10
+        assert pnl == pytest.approx(200.0 - om._round_trip_cost(rec, 1980.0), abs=0.01)  # (2000-1980)*10
         assert won is True
 
     def test_T005_record_closed_trade_also_called(self, tmp_path):
@@ -321,7 +321,7 @@ class TestD12001CarryExpiryRecordsTrade:
 
         pnl, won = rg.trade_results[0]
         # PnL should use actual_fill_price=2010, not entry_price=2000
-        assert pnl == pytest.approx(500.0)   # (2060-2010)*10
+        assert pnl == pytest.approx(500.0 - om._round_trip_cost(rec, 2060.0), abs=0.01)   # (2060-2010)*10
         assert won is True
 
 

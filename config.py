@@ -105,6 +105,10 @@ ENABLE_SCORE_V2 = os.getenv("ENABLE_SCORE_V2", "true").lower() == "true"
 # instead of the evidence count. The original conviction stays in the shadow bench; automatic fallback to it
 # if the bench shows v2 clearly worse.
 ENABLE_KDA_V2 = os.getenv("ENABLE_KDA_V2", "true").lower() == "true"
+# Equity BUYs for the 5-session carry lane must be in the top fifth of the universe by 12-1 month momentum; the
+# rest go to the shadow bench. Two years, point-in-time top-300, next-open entry, net of measured costs (0.49%
+# at a Rs 7k ticket): the other four fifths lose 0.52% per trade (t -1.9). 0 switches the rule off.
+CARRY_MIN_MOMENTUM_PCT = float(os.getenv("CARRY_MIN_MOMENTUM_PCT", 0.80))
 # Broker holdings no tracked order accounts for are adopted under carry governance and exited by
 # carry expiry (execution_engine/order_manager.py::adopt_untracked_holdings). List any symbol that
 # is deliberately held outside this system (a manual long-term holding) to exempt it.
@@ -511,6 +515,18 @@ NSE_HOLIDAYS: frozenset = frozenset({
     _dt.date(2026, 11, 10),  # Diwali - Balipratipada
     _dt.date(2026, 11, 24),  # Prakash Gurpurb Sri Guru Nanak Dev
     _dt.date(2026, 12, 25),  # Christmas
+    # 2027: NSE circular CMTR78111 (22-Dec-2026), identical to NSE's holiday-master API (read 2027-01-01).
+    # Weekend dates in the circular need no entry.
+    _dt.date(2027, 1, 26),   # Republic Day
+    _dt.date(2027, 3, 10),   # Id-Ul-Fitr
+    _dt.date(2027, 3, 22),   # Holi
+    _dt.date(2027, 3, 26),   # Good Friday
+    _dt.date(2027, 4, 14),   # Dr. Baba Saheb Ambedkar Jayanti
+    _dt.date(2027, 4, 15),   # Shri Ram Navami
+    _dt.date(2027, 4, 19),   # Shri Mahavir Jayanti
+    _dt.date(2027, 5, 17),   # Bakri Id
+    _dt.date(2027, 6, 16),   # Muharram
+    _dt.date(2027, 10, 29),  # Diwali Laxmi Pujan (evening Muhurat session only)
 })
 
 

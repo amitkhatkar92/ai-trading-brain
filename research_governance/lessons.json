@@ -2,214 +2,332 @@
   "purpose": "Verified lessons retained so agents and reviews do not re-derive them. Append only; each lesson names the evidence and the action taken or pending.",
   "lessons": [
     {
-      "id": "L-2026-12-03-01", "date": "2026-12-03", "area": "measurement",
+      "id": "L-2026-12-03-01",
+      "date": "2026-12-03",
+      "area": "measurement",
       "lesson": "The exit analytics never recorded carry-expiry closes (the winners), so any metric built on them showed only losers. The live order journal CLOSE rows are the authoritative record.",
       "evidence": "Journal closes since 2026-11-01: 36 trades, net +286, 50% wins. Exit analytics for the same period showed 14% wins.",
       "action": "Daily trading scorecard now reads the journal (by exit reason). Done."
     },
     {
-      "id": "L-2026-12-03-02", "date": "2026-12-03", "area": "exits",
+      "id": "L-2026-12-03-02",
+      "date": "2026-12-03",
+      "area": "exits",
       "lesson": "KDA entries that reach the 5-day carry expiry mostly win; entries cut by EARLY_LOSS never did, but the stock was flat afterwards, so the cut is protective, not harmful.",
       "evidence": "Since 2026-11-01 KDA_AUTHORITY: SESSION_EXPIRED 9 closes +865 (89% wins); EARLY_LOSS 7 closes -667 (0% wins). After EARLY_LOSS/STOP exits, 3-session move averaged -0.67% (n=6), 5-session +0.33% (n=5).",
       "action": "Do not loosen EARLY_LOSS. Revisit with more exits; no change made."
     },
     {
-      "id": "L-2026-12-03-03", "date": "2026-12-03", "area": "swaps",
+      "id": "L-2026-12-03-03",
+      "date": "2026-12-03",
+      "area": "swaps",
       "lesson": "A swapped-out position can show a positive P&L and still be a bad swap: judge a swap against holding, not against zero.",
       "evidence": "LATE_CAP_SWAP closes since 2026-11-01: 7 trades +327, yet 8 of 12 swapped-out names would have done better held (earlier audit).",
       "action": "Late-Cap Swap stays paused; evaluation already compares with holding."
     },
     {
-      "id": "L-2026-12-03-04", "date": "2026-12-03", "area": "market",
+      "id": "L-2026-12-03-04",
+      "date": "2026-12-03",
+      "area": "market",
       "lesson": "Stock-specific dispersion dominates: the equal-weight market moves about 1% a day while the 8 biggest daily gainers average +7% to +14% and losers -4% to -11%. The scanner touches 0-3 of the 8 each day and mostly with BUY referrals, including on the day's biggest losers.",
       "evidence": "Nine sessions 2026-11-19 to 2026-12-02 (liquid top-500 by traded value).",
       "action": "Size of move is predictable, direction is not (earlier audit); no direction rule added. Candidate generation redesign stays in the roadmap."
     },
     {
-      "id": "L-2026-12-03-05", "date": "2026-12-03", "area": "selection_engine",
+      "id": "L-2026-12-03-05",
+      "date": "2026-12-03",
+      "area": "selection_engine",
       "lesson": "The engine's live SHORT trades are flat after costs, as its 5-minute historical backtest predicted.",
       "evidence": "5 live engine closes net -31; backtest 53 days net +0.05% per trade (t 0.4).",
       "action": "Kept at 2 picks; stop rule on 2026-12-31 in the experiment registry."
     },
     {
-      "id": "L-2026-12-03-06", "date": "2026-12-03", "area": "orphans",
+      "id": "L-2026-12-03-06",
+      "date": "2026-12-03",
+      "area": "orphans",
       "lesson": "Adopted orphan positions (unknown provenance) exit by the standard rules and lost slightly overall; the adoption mechanism works but the positions were already weak.",
       "evidence": "4 closes since adoption: net -145 (BAJAJFINSV stop -241, COALINDIA -92, SBIN +111, TATACONSUM +77).",
       "action": "None needed; the slots are now free."
     },
     {
-      "id": "L-2026-12-02-07", "date": "2026-12-02", "area": "intraday",
+      "id": "L-2026-12-02-07",
+      "date": "2026-12-02",
+      "area": "intraday",
       "lesson": "No net edge from intraday price, volume, VWAP, opening-range, gap or market/sector-relative features in liquid names after a 0.20% round-trip cost.",
       "evidence": "0 of about 7,000 rules validated, shuffled controls 0, best gross spread 0.07% (18.1M five-minute bars).",
       "action": "Intraday rule search discontinued; store kept."
     },
     {
-      "id": "L-2026-12-02-08", "date": "2026-12-02", "area": "positional",
+      "id": "L-2026-12-02-08",
+      "date": "2026-12-02",
+      "area": "positional",
       "lesson": "250-day momentum shows a stable cross-sectional edge on daily bars (point-in-time top-500): +1.58% excess per 20 sessions, non-overlapping t 2.7, n=13.",
       "evidence": "Both halves positive; weak in falling markets; one 14-month window.",
       "action": "Forward paper ledger running; decision 2027-04-09."
     },
     {
-      "id": "L-2026-12-07-01", "date": "2026-12-07", "area": "positional",
+      "id": "L-2026-12-07-01",
+      "date": "2026-12-07",
+      "area": "positional",
       "lesson": "A wide stop is part of the momentum edge: tighter stops lower the mean monotonically. Within the quintile the highest-momentum names did best, but with only about 13 independent formations that is direction of evidence, not a measured edge. High-ADV and low-volatility selection did worse than random.",
       "evidence": "551 sessions, ADV >= 50 cr, net of 0.35%: no stop +1.84%, 20% +1.67%, 15% +1.29%, 12% +1.10%, 10% +0.99%, 7% +0.69%; top-2 +10.0%, ranks 3-5 +3.7%.",
       "action": "Live sleeve uses a 12% disaster stop and the top-2 ranks; forward ledger decides."
     },
     {
-      "id": "L-2026-12-07-02", "date": "2026-12-07", "area": "risk gates",
+      "id": "L-2026-12-07-02",
+      "date": "2026-12-07",
+      "area": "risk gates",
       "lesson": "Feeding a new signal source through the real agents stage by stage finds the gates that would silently drop it before any money is risked. A wide-stop positional strategy needs a risk test sized to the account, not the position; an unaffordable one-share price silently becomes zero shares.",
       "evidence": "Momentum-sleeve probe: StressTestAI dropped a 12% stop at 16% of the position vs a 10% limit; RiskManagerAI dropped an illiquid name; a Rs 5,100 stock sized to 0 shares.",
       "action": "Sleeve judged by account loss (<= 2% of capital), ranks liquidity-filtered, unaffordable names skipped. Probe: scripts/momentum_sleeve_pipeline_probe.py."
     },
     {
-      "id": "L-2026-12-07-03", "date": "2026-12-07", "area": "gaps",
+      "id": "L-2026-12-07-03",
+      "date": "2026-12-07",
+      "area": "gaps",
       "lesson": "Held gaps do not continue after 10:00 and gap-downs do not keep falling: every variant loses after costs, in both halves.",
       "evidence": "254,375 symbol-days, 536 sessions, 0.20% cost: held gap-up long net -0.07% (t -1.6), held gap-down short -0.43% (t -4.1), gap-up fade -0.33% (t -2.7).",
       "action": "Gap_Continuation live signal retired to the shadow bench (ENABLE_GAP_CONTINUATION=false)."
     },
     {
-      "id": "L-2026-12-07-04", "date": "2026-12-07", "area": "debate",
+      "id": "L-2026-12-07-04",
+      "date": "2026-12-07",
+      "area": "debate",
       "lesson": "The five-voter debate approves almost everything (859 of 860). Raw voter accuracy looked good only because the market rose; against an always-approve baseline no voter separates winners from losers robustly (Technical +2.1% overall but only +0.17% excess over the day's mean and no separation in the second half).",
       "evidence": "860 resolved debates, 50 decision days, 2026-09-15 to 2026-11-27.",
       "action": "Debate-weight tuning discontinued; no Technical-vote gate. Re-test with twice the decision days."
     },
     {
-      "id": "L-2026-12-07-05", "date": "2026-12-07", "area": "startup",
+      "id": "L-2026-12-07-05",
+      "date": "2026-12-07",
+      "area": "startup",
       "lesson": "A singleton that is constructed inside its own getter must be published before any code it triggers asks for it, or the guard recurses and is silently skipped (swallowed by a broad except).",
       "evidence": "StrategyPerformanceTracker construction -> _check_disable -> research_integrity -> get_performance_tracker(): 'maximum recursion depth exceeded' on every startup.",
       "action": "Tracker publishes itself at the start of _load()."
     },
     {
-      "id": "L-2026-12-07-06", "date": "2026-12-07", "area": "guards",
+      "id": "L-2026-12-07-06",
+      "date": "2026-12-07",
+      "area": "guards",
       "lesson": "A guard written for one product can silently kill another lane. The delivery minimum rejected every intraday engine short on its first day; nothing alerted because rejections log as ordinary not-placed events.",
       "evidence": "control_tower ct_events 2026-12-07 10:05: four 'execution.order.not_placed' with BELOW_MIN_POSITION_SIZE, notional 1.9-2.5k, while the bridge logged 5 signals.",
       "action": "Guard now delivery-only. After adding any order gate, check the next day's not_placed reasons per lane (execution_conversion_monitor already records them)."
     },
     {
-      "id": "L-2026-12-07-07", "date": "2026-12-07", "area": "tooling",
+      "id": "L-2026-12-07-07",
+      "date": "2026-12-07",
+      "area": "tooling",
       "lesson": "Never rewrite repository files with PowerShell 5.1 Get-Content/Set-Content: it reads UTF-8 as ANSI and corrupts non-ASCII characters (899 lines in one file). Use the edit tool and check git diff --stat after any scripted change.",
       "evidence": "order_manager.py diff jumped to 899 changed lines after a one-line replace; restored from git.",
       "action": "Rule recorded in the running log."
     },
     {
-      "id": "L-2026-12-15-01", "date": "2026-12-15", "area": "exits",
+      "id": "L-2026-12-15-01",
+      "date": "2026-12-15",
+      "area": "exits",
       "lesson": "The EARLY_LOSS exit is protective, not a leak: holding those positions to their original stop would have lost more. The weakness is entry quality, since 32 of 42 such trades went on to hit the full stop.",
       "evidence": "42 live EARLY_LOSS exits since 8 Oct (journal + ohlcv_daily): actual -Rs2,750; holding to original stop/target for up to 5 sessions -Rs3,046; 32 hit the stop, 1 the target, 9 neither; price 5 sessions after exit is -Rs82 in total versus the exit price.",
       "action": "Leave EARLY_LOSS as is. Look for an entry-time predictor instead; do not tune the exit."
     },
     {
-      "id": "L-2026-12-15-02", "date": "2026-12-15", "area": "entries",
+      "id": "L-2026-12-15-02",
+      "date": "2026-12-15",
+      "area": "entries",
       "lesson": "Market direction at entry time looks predictive of KDA/mean-reversion carry outcomes but is not stable: the effect is entirely in the older half.",
       "evidence": "51 closed longs since 8 Oct, equal-weight top-120 liquid names from prior close to entry time (5-minute store): Spearman with R +0.30 (t about 2.2); weak-market entries older half -0.73R (n 14), newer half +0.04R (n 15). Trades cluster by day, so the effective sample is smaller.",
       "action": "Not made a gate. Re-test at 100+ closed longs with day-clustered statistics; a weak-market veto would need owner approval."
     },
     {
-      "id": "L-2026-12-15-03", "date": "2026-12-15", "area": "operations",
+      "id": "L-2026-12-15-03",
+      "date": "2026-12-15",
+      "area": "operations",
       "lesson": "Check container memory against its limit, not only for errors: the live process sat at 2.9 of 3 GiB after three days with no error logged. An out-of-memory kill happens without warning.",
       "evidence": "cgroup memory.current 2.99 GB of 3.22 GB, anon 2.93 GB; process RSS 2.9 GB; growth about 0.3 GB between 43 h and 94 h of uptime; host has 4 GB free.",
       "action": "Limit raised to 4 g; system_monitor/memory_guard.py logs usage every 5 minutes and trims freed heap above 75%. Leak source still unidentified: compare the [Memory] log lines over a week."
     },
     {
-      "id": "L-2026-12-15-04", "date": "2026-12-15", "area": "skill-vs-market",
+      "id": "L-2026-12-15-04",
+      "date": "2026-12-15",
+      "area": "skill-vs-market",
       "lesson": "The system's long book has no stock-selection edge over the market in any trend: profit comes and goes with the market. KDA hit rates track the share of ALL stocks that rose, week by week (87% KDA hit in the 26 Oct rebound week when 80% of stocks rose).",
       "evidence": "104 closed live trades since 21 Sep vs the equal-weight top-300 liquid index over the same holding days: excess -1.43%/trade (t -3.8), 28% beat the market; uptrend entries (26 Oct-20 Nov) excess -0.21% (profit was market), 21 Sep-1 Oct downtrend entries excess -3.17%, 0% beat the market. Of the -0.83% gross price return per trade, costs and slippage add another -0.71% per trade on Rs 3-7k positions. KDA BUY hit rate 50.6% (up) / 41.3% (range) / 52.5% (down) versus base rate 48.4 / 39.6 / 54.3%.",
       "action": "Judge the system by excess over the market, not by P&L: scale-up gate now has a beats_market criterion. Owner decision 2026-12-15: hold the strategies as they are while evidence accumulates."
     },
     {
-      "id": "L-2026-12-15-05", "date": "2026-12-15", "area": "trend",
+      "id": "L-2026-12-15-05",
+      "date": "2026-12-15",
+      "area": "trend",
       "lesson": "A simple trend filter (index vs its 20-day average) does not improve entries here: after 'below average' days the next 5 sessions averaged +0.44% versus +0.29% after 'above'. It halves drawdown (-9.1% vs -17.8%) but costs return (+25.8% vs +36.5%).",
       "evidence": "Equal-weight top-300 liquid stocks, 550 sessions 2024-10 to 2026-12; also 50-day average and 20-day-return states. The system's own regime label (MarketRegimeAI) uses one day's index change, breadth and VIX, never the multi-week trend, and only ever printed range_market or bull_trend recently; the bear-market BUY block therefore never triggers.",
       "action": "Trend is reported (market_context) and used to judge results, not to gate entries. If exposure control is wanted it is a risk choice for the owner, not an edge."
     },
     {
-      "id": "L-2026-12-15-06", "date": "2026-12-15", "area": "market_prediction",
+      "id": "L-2026-12-15-06",
+      "date": "2026-12-15",
+      "area": "market_prediction",
       "lesson": "The market's direction cannot be predicted from price, breadth, trend or volatility features (rank correlation with the next 5-session return is about 0 for all nine; weeks after a fall were better, +1.09% after a drop over 1.5%). The size of the next week's moves can be: drawdown from the 60-session high (-0.53), 10-session realised volatility (+0.48) and breadth (-0.42), same sign in both halves.",
       "evidence": "Equal-weight top-300 liquid index, 491 sessions (effective n about 98 non-overlapping weeks). Stress flags (rv10 > 1.25%, drawdown < -4.3%, breadth50 < 40%) with thresholds fixed on the first half: mean absolute next-5-session move 1.47% (0 flags) vs 3.27% (3 flags) in the first half and 1.42% vs 3.56% in the second. Mean return after stressed days was positive, not negative.",
       "action": "Build market understanding as a risk forecast, not a direction call: fewer new positions and no short-volatility option structures when STRESSED (DTA-RISK-STATE-001). Do not trade market direction from regime labels."
     },
     {
-      "id": "L-2026-12-15-07", "date": "2026-12-15", "area": "market_prediction",
+      "id": "L-2026-12-15-07",
+      "date": "2026-12-15",
+      "area": "market_prediction",
       "lesson": "19 years of NIFTY and India VIX (2007-2026) confirm the 2-year finding: risk is predictable in 17-18 of 18 years, 5-day direction is not. At a 20-day horizon the index shows a contrarian tendency, not a trend: after VIX above 25 the next 20 sessions averaged +4.2% vs +0.6% otherwise (9 of 9 years with enough days), after a 10% drawdown +3.7% vs +0.8% (9 of 9), while being above the 200-day average was followed by LOWER returns (+0.7% vs +2.0%, better in only 1 of 14 years). A walk-forward ridge for next-5-day volatility had IC 0.40, positive in all 15 test years, and the top-fifth forecasts had twice the realised volatility of the bottom 40% in 11 of 11 years.",
       "evidence": "yfinance ^NSEI and ^INDIAVIX, 4,407 sessions 2008-2026. Stress periods cluster (2008-09, 2020), so the effective number of independent episodes is small; treat the rebound tendency as a caution against selling or cutting exposure after deep falls, not as a buy signal.",
       "action": "risk_model.py retrains daily and scores itself live. The trend exposure cap (fewer new long carries in a downtrend) rests on this system's own picks losing in weak tapes, not on the index falling; the index tends to rebound, so watch both in the ledger and do not extend the cap to index-level hedging."
     },
     {
-      "id": "L-2026-12-15-08", "date": "2026-12-15", "area": "market_prediction",
+      "id": "L-2026-12-15-08",
+      "date": "2026-12-15",
+      "area": "market_prediction",
       "lesson": "Global factors do not improve the Nifty forecast. Tested S&P 500, Nasdaq, Nikkei, Hang Seng, dollar index, USD/INR, crude, gold, US 10-year yield and US VIX (known one day earlier, 2009-2026). Alone, global momentum shows a contrarian link to Nifty's next 20 days (rank IC about -0.14, same sign in 14-15 of 18 years) and US VIX tracks Nifty volatility (IC +0.34). Added to the Nifty-own features in a walk-forward ridge, they did NOT help: next-5-day volatility IC 0.383 vs 0.403 without them (better in 8 of 15 years); next-20-day direction IC 0.151 vs 0.204 (positive in 11 vs 10 of 15 years).",
       "evidence": "yfinance daily closes 2007-2026; the markets are correlated, but Nifty's own VIX, drawdown and realised volatility already carry the same information, so the extra inputs add noise. 20-day windows overlap heavily, so about a dozen independent observations per year: treat the 20-day direction result (mean IC 0.2) as a hint, not an edge.",
       "action": "Do not add global inputs to risk_model.py. Not tested for lack of long free history: institutional (FII/DII) flows, India credit spreads, option-implied skew. Revisit if a source with 5+ years is found; the live self-scoring in risk_model.py is how any new input would be judged."
     },
     {
-      "id": "L-2026-12-15-09", "date": "2026-12-15", "area": "market_prediction",
+      "id": "L-2026-12-15-09",
+      "date": "2026-12-15",
+      "area": "market_prediction",
       "lesson": "Episode study (owner's method): every session 2007-2026 labelled UP / DOWN / RANGE from what the index did over the next 30 sessions (+/-4%, efficiency > 0.2, fragments under 8 sessions merged; checked at 20/3% and 60/6%). Shares of days: UP 25%, DOWN 11%, RANGE 64%. Typical length: UP about 29 sessions (median 28), DOWN about 19 (median 17), RANGE about 45 (median 38; up to 187). Trends never jump to each other: nearly every UP or DOWN episode is preceded and followed by RANGE (UP->DOWN or DOWN->UP only in the 20/3% variant, 12 of 140 transitions). Conditions the day before an episode starts (India VIX, drawdown, realised volatility, distance from 200-day average, prior returns, S&P, Nikkei, Hang Seng, USD/INR, dollar index, crude, gold, US yield, US VIX) do not separate UP starts from DOWN starts or from RANGE starts: all |z| < 0.4 except a rise in the US 10-year yield before DOWN starts (z +0.53, UP-vs-DOWN t -1.9, 40 and 23 episodes). A real-time rule (20-session move and 20-day average) agrees with the hindsight label on only 36% of days, recognises 72% of UP and 54% of DOWN episodes with a median delay of 11 and 16 sessions; by the time it recognises a DOWN episode the move is already over (median 0% left). Its state does not forecast the next 20 sessions (+0.87% after UP, +1.10% after DOWN, +0.61% after RANGE). Simple alarms (5-day drop > 3-5%, VIX +25% in 5 days, VIX > 25, 1-day drop > 2.5%, drawdown > 8-12%) are followed by flat-to-positive 20-day returns (-0.7% to +2.6%) with only 14-26% chance of a further 4% fall (base 15%).",
       "evidence": "yfinance ^NSEI, ^INDIAVIX and the global series, 4,700 sessions; 133 episodes at 30/4%. A separate attempt to measure how much of each major fall remained at the first alarm used a peak-finding routine that found only 3 of the large falls, so it is not relied on.",
       "action": "Trend cannot be identified early enough to trade from price, volatility or these global inputs. Keep treating the trend label as context for judging results and the exposure cap as a risk choice; rely on the risk forecast (volatility is predictable) rather than a trend call. Missing and worth testing if a source is found: institutional flows, credit and liquidity data, earnings and policy calendars."
     },
     {
-      "id": "L-2026-12-15-10", "date": "2026-12-15", "area": "market_prediction",
+      "id": "L-2026-12-15-10",
+      "date": "2026-12-15",
+      "area": "market_prediction",
       "lesson": "Institutional positioning and valuation tested as trend-onset conditions (NSE public archives, free, no login: participant-wise futures/options open interest for FII, DII, proprietary desks and clients 2016-2026 (2,601 days), and daily Nifty P/E, P/B and dividend yield 2014-2026 (3,081 days)). Across 28 episodes with data (17 up starts, 11 down starts, 43 factors) the best separator is the proprietary desks' net index-futures position (own 2-year percentile) the day before the start: net long before up-trends (z +0.52), net short before down-trends (z -0.64), t = 3.48. Corrected for testing 43 factors on 28 episodes by permutation, p = 0.064 (chance alone produces a best |t| of 3.6 or more 5% of the time): suggestive, not significant. Used forward it does not hold: after 'Pro net long' the next 20 sessions averaged +0.97%, after 'Pro net short' +0.65%, better in 5 of 9 years; its coefficient next to drawdown and prior return is 0.01. Dividend yield has the most consistent link with the next 20 sessions (IC +0.19, same sign in 11 of 11 years) but it is mostly the drawdown effect already known (yield rises when prices fall). Adding all positioning and valuation factors to a walk-forward ridge: next-20-day direction IC 0.180 vs 0.163 (better in 5 of 8 years, no real change); next-5-day volatility worse, 0.334 vs 0.384 (better in 2 of 8 years).",
       "evidence": "Downloaded from archives.nseindia.com (fao_participant_oi_DDMMYYYY.csv, ind_close_all_DDMMYYYY.csv); all inputs lagged one day for publication timing; episode labels as in L-2026-12-15-09. FII/DII cash flows exist only for the latest day on the public NSE API, so they could not be tested; Dhan has no historical participant data.",
       "action": "No change to trading or the risk model. Treat proprietary-desk futures positioning as a candidate worth re-testing when more episodes exist (about 5 more years), or if a longer source is found. The archives can be re-downloaded any time, so no daily collection is needed now."
     },
     {
-      "id": "L-2026-12-17-01", "date": "2026-12-17", "area": "governance",
+      "id": "L-2026-12-17-01",
+      "date": "2026-12-17",
+      "area": "governance",
       "lesson": "Owner rule: never switch a component off, roll it back, reject it or discontinue it on thin evidence, and keep verification windows short. A wrong 'off' is as costly as a wrong 'on' because it also stops the evidence that would show which was right. Every automatic negative action now needs a CLEARLY_BAD verdict (exact binomial or t test at about 5%, overlapping observations counted as fewer independent ones); UNDECIDED means keep it in shadow or at the smallest live size and keep collecting.",
       "evidence": "Audit of automatic negative actions: late-cap swap pause (0 of 7, p about 1.5%, kept), momentum sleeve stop (10 trades, mean only), engine-short live guard (30 trades, sum only), risk-model switch-off (30 overlapping forecasts = about 6 independent weeks), RSL candidates rejected for 'no usable signal in 30 dates' (lack of evidence), strategy auto-disable on win rate below 35% (11 of 36 = 30.6% is not clearly below 35%).",
       "action": "research_governance/evidence_policy.py holds the tests; sleeve, engine-short guard, risk model, RSL engine and strategy auto-disable use it. The experiment registry gained UNDECIDED. A daily [EvidenceStatus] line shows each component's sample against what its rule needs."
     },
     {
-      "id": "L-2026-12-17-02", "date": "2026-12-17", "area": "selection_and_exits",
+      "id": "L-2026-12-17-02",
+      "date": "2026-12-17",
+      "area": "selection_and_exits",
       "lesson": "Audit of the stock-selection and stop/target module (equity_scanner_ai._identify_setup, market_scanner._compute_base_score, KDA ATR levels). (1) The candidate score has no selection value: 300 liquid stocks, 2024-09 to 2026-12, next-5-session excess return, top-quintile minus bottom-quintile +0.06% (t 0.4); its RSI 'sweet spot' component is inverse (-0.30%, t -2.4) and its volatility-quality component is also negative (-0.39%, t -1.7). The only factors with solid results are 12-1 month momentum (+0.68% per 5 sessions, t 2.8) and proximity to the 20-day range extreme (+0.43%, t 3.2). Short-term reversal (3/5/20-day losers) and oversold RSI do not pay. (2) Exits cannot create edge: on 21,884 simulated entries every exit design (stop 1.5-3 ATR, early-loss, target, 3/5/10-day hold) lands between -0.2% and -0.8% net per trade; random entries lose roughly the cost. Tighter stops lower the worst-5% outcome (-3.7% vs -7%) at about 0.1-0.2% of return per trade, so stops are tail insurance, not a lever. Early-loss on versus off is neutral in the broad test (real-trade counterfactual of 29 trades favoured holding by Rs1,642 but is noisy and ignores stop slippage). (3) The real lever is horizon: top-quintile 12-1 momentum entries held 20 sessions earned +1.41% net against -1.00% for the bottom quintile and +0.32% for all names; at a 5-session hold the same top quintile earns +0.03%. (4) A round trip on a Rs5-7k position costs Rs25-29, about 0.22R of a Rs115 risk; this is why EARLY_LOSS exits book -0.82R against a -0.6R trigger (journal, 30 trades, none profitable) and why 5-day carries cannot pay. (5) The fixed 2.5R (3.75 ATR, about 10%) target was reached by 1 of 81 trades; it is decorative for a 5-day hold. Live trades since 1 Oct by exit: EARLY_LOSS 30 (-Rs2,811), SESSION_EXPIRED 17 (+Rs1,402, 88% wins), STOP_HIT 6 (-Rs1,571, -1.41R each).",
       "evidence": "ohlcv_daily on the VPS (300 most liquid, daily bars, entries every 3rd session, daily-bar path simulation with stop checked before target, cost 0.35% round trip) and data/live/live_orders.jsonl. Limits: two years, one market phase, overlapping entries, daily bars only.",
       "action": "Do not tune stops or targets. Improve selection (rank by 12-1 momentum and 20-day range proximity, drop the inverse score components) and horizon (about 20 sessions with a wide disaster stop sized by rupee risk, fewer round trips). Measure first in shadow at 5 and 20 sessions, then promote through the evidence policy."
     },
     {
-      "id": "L-2026-12-17-03", "date": "2026-12-17", "area": "selection_and_exits",
+      "id": "L-2026-12-17-03",
+      "date": "2026-12-17",
+      "area": "selection_and_exits",
       "lesson": "Follow-up tests for the selection audit. (a) Stops on 20-session top-momentum holds: no stop +1.23% net; 12% stop +0.79%; 8% +0.50%; 6% +0.33%; 3 ATR +0.65%; 5 ATR +1.08%. Every stop costs return and barely trims the tail (worst 5%: -13.5% unstopped, -12.4% with a 12% stop), so the sleeve's wide disaster stop is the right shape and tighter ones are wrong. (b) Trailing exits (stop trails 3 ATR below the high once 3-4 ATR in profit) never beat plain holding (+0.87% and +1.03% vs +1.23% at 20 sessions; equal or worse at 10): rejected, do not build. (c) KDA ledger (Aug-Dec, about 5,000 unique decisions): KDA says BUY on about 95% of what it sees, so it works as a pass-through, not a selector; its BUYs beat the universe by +0.32% per 5 sessions (day-t 2.3) and +1.01% per 20 (day-t 3.2), gross; WAIT decisions were few (about 200) and lower (-0.52%). Within momentum bands the pattern is non-monotonic (the 0.6-0.8 band is negative over 20 sessions, t -4), which is what a few market episodes look like. (d) Exit-policy replays on KDA BUY entries were inconsistent between entry-weighted and day-weighted pairing (about 75 days, few independent episodes), so the live lane is not changed; shadow bench kda_buys_all at 5 and 20 sessions will say.",
       "evidence": "ohlcv_daily (300-500 most liquid), data/klp/kda/kda_decisions_*.jsonl, daily-bar path simulation, cost 0.35% round trip.",
       "action": "Built: opportunity_engine/score_v2.py (ordering by momentum + proximity, automatic fallback), shadow_bench/candidate_rank_bench.py (legacy top 20, v2 top 20 and KDA BUYs scored at 5 and 20 sessions), MOMENTUM_MAX_NAMES switch for the sleeve (default 2; raising it is a risk-limit decision). Not built: trailing exits, tighter stops, a changed KDA carry horizon."
     },
     {
-      "id": "L-2026-12-17-04", "date": "2026-12-17", "area": "kda",
+      "id": "L-2026-12-17-04",
+      "date": "2026-12-17",
+      "area": "kda",
       "lesson": "Audit of KDA's logic (the stated final authority). (1) It never decides direction: _determine_decision copies the scanner's direction and only WAITs for missing evidence or HOLDs on 3+ opposing angles; it says BUY on about 95% of what it sees. (2) Its authority score is a product of quality terms, one of which is sample count / 100; no term asks whether the evidence was profitable. (3) Measured on 6,348 unique BUYs (75 days): within-day rank correlation with 5- and 20-session excess return is about 0 for authority (+0.007/-0.004), sample count (+0.001/-0.014), stability (-0.024/+0.002) and its own expected move (-0.011/-0.053); 19% of BUYs had a non-positive expected move and did as well as the rest. (4) The conviction that ranks trades in the capital engine, correlation filter and execution filter and scales size was 7 or 8 by sample size plus a win-rate term, only for VALIDATED/DECISION_ELIGIBLE; every other state got 0 (ranked last). (5) The Debate score that ranks trades under the final position cap has rank correlation 0.002 with outcomes (381 debated BUYs, 374 approved). (6) Entry timing does not matter: scan hour 09-15 IST gave +0.00 to +0.12% same-day and +0.46 to +0.61% 5-session excess, all within noise. (7) Code defect: stability uses abs(target_prob - stop_prob), so a setup that nearly always stops out scores as stable as one that nearly always hits target (measured effect zero, left unchanged because it would invalidate the running KDA-CRE shadow test of the stability constant). (8) Root cause of 715 garbage KDA records (2.3% of the ledger, BANKNIFTY/NIFTY, almost all SELL, targets like -21,458, expected move 99.8%): options and spread signals reach the equity KDA with the option premium as 'entry price' and the index ATR.",
       "evidence": "data/klp/kda/kda_decisions_*.jsonl (31,187 decisions), data/control_tower.db ct_decisions, ohlcv_daily, knowledge_decision_authority.py.",
       "action": "DTA-KDA-V2-001: live conviction is now 6.5 + 3.0 x 12-1 momentum percentile (equity BUY with a scan momentum percentile), legacy kept on the signal and in the shadow bench (kda_rank_v2_top5 vs kda_rank_legacy_top5, auto-fallback if clearly worse); final position cap ranks by it with the Debate score as fallback and tie-break; options/spread signals no longer go through KDA; index records excluded from the KDA outcome and refinement data. Not built, because the data shows no benefit: a veto on non-positive expected move."
     },
     {
-      "id": "L-2026-12-17-05", "date": "2026-12-17", "area": "module_audit",
+      "id": "L-2026-12-17-05",
+      "date": "2026-12-17",
+      "area": "module_audit",
       "lesson": "Module audit (owner: modules designed once and never evaluated). Method: list what the live cycle instantiates and calls; scan live-path packages for randomness; score each rejection stage by what its rejected names did next. Findings. (1) ROOT CAUSE of the regime model's disagreement with the real trend: MarketDataAI fed the live snapshot with RANDOM numbers: breadth = random.uniform(0.3, 0.8) on every call, FII/DII buy/sell = random figures (the 'FII Net +2,315 Cr, STRONG_INFLOW' log lines were invented), VIX = random 12-25 when a quote was missing (above 22 flips the regime to VOLATILE), and every index without a live quote (PSU Bank, NIFTY 500, midcap, smallcap) a random move and volume. (2) SectorRotationAI added index volume / 1e6 x 0.3 to the day's move; live index volume is 0 and the simulated one was 0.5-5M, so PSU Banks topped the list because of noise; the scanner sorts candidates by these sector leaders first. (3) KDA evidence keyed on (regime, VIX, breadth) was fragmented by the random values; history cannot be repaired, new records are clean. (4) BacktestingAI is a random generator seeded by the strategy name (fixed 'WR 58%, Sharpe 2.40' every cycle), passed 48 of 48 signals; protected module, not changed, needs owner approval. (5) research_lab is instantiated and never used. (6) Stage scoring (BUY rejections, 5-day return minus universe): early position cutoff -0.92% (t -3.1; it removed underperformers), late position cap +0.67% (t 1.2; it removed names that did better, consistent with the Debate score having no value), stress test +0.18% (neutral), strategy 'ASSIGN_REJECTED' -0.75% (these were KDA-routed, not blocked). (7) The cycle diagnostic named KDA_ONLY_ROUTED as the 'dominant blocker' and advised 'strategies disabled or backtest gate failing' although those signals go to KDA.",
       "evidence": "market_intelligence/market_data_ai.py lines ~105-290 (before the fix), sector_rotation_ai.py, liquidity_ai.py, strategy_lab/backtesting_ai.py (_full_pipeline uses random.Random(hash(name))), rejection_audit.db 8,853 resolved rows, VPS logs 2026-12-17.",
       "action": "DTA-REAL-MARKET-INPUTS-001: breadth = real advance ratio of liquid stocks on the latest complete session (neutral 0.5 if unavailable); FII/DII from NSE's public API (empty = UNKNOWN bias, not invented); VIX falls back to the last real reading; missing indices are marked MISSING with a zero move; sector ranking uses only live indices and only the day's move (needs 4 live sectors); PSU Bank, Metal, Energy, Realty indices added. Next: BacktestingAI (owner approval, protected), StrategyEvolutionAI and validation_engine (random-based), remove or wire research_lab."
-          },
-          {
-            "id": "L-2026-12-17-06", "date": "2026-12-17", "area": "module_audit",
-            "lesson": "BacktestingAI.filter_by_backtest scored each signal from a random generator seeded by the strategy name (fixed 'WR 58%, Sharpe 2.40') and raised every passing signal's confidence by 0.5 x Sharpe, so it passed 48 of 48 signals. Replaced by a real replay of each equity setup (breakout, retest, pullback, bounce) on 300 liquid stocks of daily history: stop 1.5 ATR, target 2.5-3R, 5-session hold, 0.35% cost, excess over the equal-weight universe, day-clustered t test. Production data (about 480 sessions): breakout -0.54% (382 days), retest -0.44%, pullback -0.76%, bounce -0.62% per trade net of cost, all CLEARLY_BAD. Consistent with the scanner-score and exit studies: the legacy equity setups have no edge as short-horizon trades; selection value comes from momentum, not these patterns.",
-            "evidence": "strategy_lab/real_replay.py run on a copy of the production market_behavior.db (ohlcv_daily) 2026-12-17; tests/test_real_backtest_001.py.",
-            "action": "DTA-REAL-BACKTEST-001: the gate rejects only a CLEARLY_BAD replay; strategies with no replay (options, arbitrage, knowledge-referred) and stale or missing results pass; no confidence boost. Equity signals rejected here still go to KDA (StrategyLab is observation-only). Replay refreshed daily after the close. Remaining unaudited: StrategyEvolutionAI, validation_engine, research_lab."
-                },
-                {
-                  "id": "L-2026-12-17-07", "date": "2026-12-17", "area": "module_audit",
-                  "lesson": "The three modules left unaudited, traced to their live use. (1) StrategyEvolutionAI: the GA's fitness was a hand-written formula (reward a high target multiple and a tight stop; no data), the top five went through BacktestingAI's random generator, and approved variants got a confidence_modifier of 0.5 x Sharpe from that random score. It only runs from main.py --evolve, so its in-memory EVOLVED_PARAMS was always empty in the live process (inert, but its output claimed 'approved variants will be used automatically'). evolved_strategies.json is actually written by EdgeDiscoveryEngine (62 entries, all marked approved, in-sample tree precision 0.73 mean); no live signal carries an EDG name, so they only add budget-share map entries. (2) validation_engine: stages 1, 2 and 4 (IS/OOS split, walk-forward folds, bootstrap) work on the real P&L list, but stage 3 'cross-market', stage 5 'parameter sensitivity' and stage 6 'regime robustness' re-scaled the SAME P&L list with invented constants (per-'market' volatility multipliers, random noise and drift per 'parameter step', drift and win-bias per 'regime'); the Portfolio verdict (REJECTED, 0/100 daily; the 104-trade portfolio is net negative so the verdict itself was fair) rested partly on those. Consumed only by Sandy (advisory). (3) research_lab: constructed, never called; no fabricated numbers, superseded by real_replay, shadow_bench and the experiment registry. Real-data results after the fix (VPS copy, 105 live closes): P&L by sleeve kda_carry -2,911 (58 trades), other -1,869 (27), engine_short -264 (19); by market state UP -215 (41), RANGE -2,852 (37), DOWN -2,373 (27); mean per trade -51.8, -74.3 without the best 10% of trades, 0 of the leave-one-month-out results positive; bootstrap profit probability 0%. Evolution on production prices: live-design train/out-of-sample net excess Mean_Reversion -0.69%/-0.47%, Trend_Pullback -0.78%/-0.71%; the best evolved variants were still negative on train (-0.16%, -0.03%) and worse out of sample, none approved.",
-                  "evidence": "strategy_lab/strategy_evolution_ai.py, validation_engine/cross_market_test.py, parameter_sensitivity.py (_perturb), regime_robustness_test.py (REGIMES), orchestrator/master_orchestrator.py ValidationEngine block, VPS data/evolved_strategies.json and portfolio_validation_history.jsonl, run on a copy of market_behavior.db and live_orders.jsonl 2026-12-17; tests/test_real_validation_001.py.",
-                  "action": "DTA-REAL-VALIDATION-001 / DTA-REAL-EVOLUTION-001: validation stages 3, 5, 6 now use real records (P&L by sleeve, by market state on the trade date, leave-out stability); a stage with fewer than two usable groups of >= 8 trades is not run and is left out of the score instead of counted as zero. Evolution fitness is the real replay on the first 70% of sessions, approval needs a CLEARLY_GOOD result on the untouched last 30%, no confidence modifier, variants are leads for the shadow bench. ResearchLab marked superseded. Open: EdgeDiscoveryEngine's 62 'approved' in-sample rules have no out-of-sample test (next audit)."
-                      },
-                      {
-                        "id": "L-2026-12-17-08", "date": "2026-12-17", "area": "module_audit",
-                        "lesson": "Edge Discovery audit. (1) Its decision-tree patterns were mined on ALL rows and then 'tested' on the same rows (the tester's last-20% split sat inside the mining data), so every nightly run approved its own output ('3 / 3 candidates approved', 62 rules in evolved_strategies.json, claimed precision 0.73 mean, 0.9 for the best). (2) Walk-forward on the real feature database (3,785 resolved rows, 20 symbols, 2025-08 to 2026-12): mine on the first 60%, test on the later 40%: claimed precision 0.90/0.75/0.73 fell to 0.43/0.34/0.36 against a test base rate of 0.34. Mining the SAME rows with SHUFFLED labels also produced rules claiming 0.67-0.76, so the claimed precision is a mining artefact, not evidence. (3) The first-run bootstrap generated synthetic rows whose forward return was computed from the features, so mining them only recovers the generator's formula (the production database no longer contains such rows, but the code path remained). (4) Rows added live carry a 0.0 placeholder return (1,215 of 5,000) and were counted as 'no profit' class by the miner (positive rate shown 23%, true resolved rate 34%). (5) The 62 rules were live: loaded into STRATEGY_PARAMS, into the regime controller's candidate set and into the backtest cache with invented metrics (win rate 0.60, Sharpe 1.5, 'WF=100% XMkt=100%'), and 2 of 105 live closes carry an EDG strategy name, fragmenting strategy evidence. Other modules swept: random-number scan of all live-path packages and a built-but-never-called scan of the orchestrator's 42 components. Found: GlobalDataAI fell back to a seeded random snapshot (S&P 5,199 against the real 6,974) when the live fetch failed, logged only at DEBUG; five fields of the real snapshot are 0 (SGX Nifty, India 10y, silver, EURUSD, US10Y change). ArbitrageAI is disabled and uses hardcoded data (safe). ResearchLab is the only component never called. TradeMonitor has a random +-3% price used only when no price feed exists (development).",
-                        "evidence": "edge_discovery/*.py, VPS data/ede_feature_db.json and evolved_strategies.json, walk-forward and shuffled-label runs inside the live image on 2026-12-17, live journal strategy counts, docker logs, tests/test_edge_oos_001.py.",
-                        "action": "DTA-EDGE-OOS-001: mine on the first 70% of resolved rows in time order, approve only when the held-out 30% shows a hit rate clearly above its base rate (exact binomial, alpha 1%, at least 30 matches) in addition to the old gates; `oos_verified` marks such rules; no synthetic bootstrap; unresolved rows excluded. Rules without `oos_verified` are not loaded by StrategyGeneratorAI, MetaStrategyController or BacktestingAI (the data file is not edited). Re-run on the production data: 0 of 6 candidates approved, 0 of 62 existing rules trusted. GlobalDataAI now returns the neutral snapshot, with a WARNING, when live data fails. Open: five zero-valued global fields are treated as data, not as unknown; the 0.0 placeholder rows are never resolved except through trade closes (enrich_with_outcomes writes a trade's realised return, a different horizon, into the latest placeholder of that symbol)."
-                            },
-                            {
-                              "id": "L-2026-12-17-09", "date": "2026-12-17", "area": "module_audit",
-                              "lesson": "Follow-up audit of the debate agents, stress test and regime probability model, plus the two open items. DEBATE (1,203 recorded debates, 1,062 resolved): the five debaters are almost constants. RegimeDebateAI scored 8.0 on all 1,203 (KDA-authoritative signals are approved by definition), RiskDebateAI 7.5 on 98%, SentimentAI 7.0 on 91%, MacroAnalystAI follows one market-wide number per day, TechnicalAnalystAI is 8.0 or 5.0 from a stop-distance check. The 6.5 approval threshold approved 1,061 of 1,062; it is a sizer, not a filter. Within-day rank correlation of the debate confidence with the next-5-session excess return: 0.044 (t 1.0 over 46 days): no ranking value (the late-cap ranking already moved to KDA v2). The one component with a separation is TechnicalAnalystAI's structural check: approve minus reduce_size = +0.83% within-day excess over 41 days (t 2.0, borderline), so it is kept. The debate weight refinement can never find a difference between debaters: 'accuracy' is whether (score >= 6.5) equals the direction of the outcome, and every debater approves, so every debater's accuracy equals the base rate (all six stay WAITING_FOR_EVIDENCE at 1,062 samples); its design, not its sample size, is the limit (tuning was already discontinued). STRESS TEST: a what-if on fixed shocks (VIX-calibrated random paths, beta 0.8-1.6, profit-factor stability that is a function of reward/risk); not fabricated evidence, it is a risk geometry check; earlier stage scoring found it neutral (+0.18%). Left as is. REGIME PROBABILITY MODEL: its history had actual_regime None on 500 of 500 records (the labelling the docstring promised never existed). Scored now: in 72 days it output only two states (range 42, bull_trend 30; never volatile or bear), volatile+bear probability vs next-5-session |index move| rank correlation 0.09 (about 14 independent weeks, UNDECIDED), trend probability vs next return -0.08, agreement with the independent trend label 28% (14 of 77 before filling). Its inputs were partly random until DTA-REAL-MARKET-INPUTS-001, so this history says little about the repaired inputs. It feeds a 20% blend of strategy weights only. OPEN ITEMS: (a) edge-discovery labels: enrich_with_outcomes wrote a trade's rupee P&L divided by entry price over an unrelated holding period into the latest placeholder row; replaced by next-session close-to-close returns from ohlcv_daily (the same definition as the resolved rows): 932 of 1,215 placeholders resolved on the production copy (283 left: no next session or index symbols without bars); the earlier trade-derived labels (at most the number of closed trades) cannot be told apart and remain. (b) global fields: the feed returned 0 for US10Y change, silver, EURUSD because the snapshot keys did not match the dataclass (eurusd) or were never built (us10y_change_bps, silver); now mapped: ^TNX change in bps, silver and EURUSD with changes. SGX Nifty (GIFT Nifty) and India 10-year yield have no source in the feed and stay 0.",
-                              "evidence": "debate_system/multi_agent_debate.py, data/debate/vote_log.jsonl and weight_refinement_state.json on the VPS, market_simulation/strategy_resilience_ai.py, market_intelligence/regime_probability_model.py and data/regime_probability_history.json against the equal-weight liquid index (copy of market_behavior.db), data_feeds/data_feed_manager.py, run 2026-12-17; tests/test_audit_followups_001.py.",
-                              "action": "DTA-REGIME-CHECK-001: daily read-only job fills actual_regime (independent label five sessions later) and records the model's rank-correlation evidence (data/research_governance/regime_model_check.jsonl); no weight or gate changed. Edge labels now come from real next-session returns, enrich_with_outcomes is a no-op. Global snapshot maps us10y_change_bps, silver and EURUSD. Debate and stress test unchanged. Open: GIFT Nifty and India 10y need a data source; debate weight refinement needs a discrimination-based accuracy if tuning is ever resumed; judge the regime model again after ~15 weeks of clean-input history."
-                                  },
-                                  {
-                                    "id": "L-2026-12-17-10", "date": "2026-12-17", "area": "module_audit",
-                                    "lesson": "Closing the remaining open items. (1) Debate weight refinement: 'accuracy' was whether (score >= 6.5) matches the outcome direction, tested against a fixed 0.50 null. An always-approve debater's accuracy equals the market hit rate (0.554 on 1,062 debates), which is 5 points above that null, so the engine could one day 'validate' and up-weight a debater that discriminates nothing (it had not yet because the bootstrap interval was still too wide). The null is now what a skill-less debater would score given how often it approves (p) and how often the market moved the traded way (f): p*f + (1-p)*(1-f); an always-approve debater has effect 0. A debater that really separates outcomes still validates (tested). (2) GIFT/SGX Nifty and India 10-year have no obtainable source (Yahoo has no ticker for either; the public APIs found need keys or do not cover them), so they are treated as UNKNOWN, not as a 0% move: the pre-market gap estimate no longer averages in an invented 0, the correlation bias gives the missing 5% SGX weight to the other categories, the report prints n/a. India 10y is read by no decision. (3) Data-integrity module: 37 of 80 static price bands no longer contain the real last close (RELIANCE 1,240 against 2,000-3,500, KOTAKBANK 517 against 1,500-2,800, NESTLEIND 1,315 against 20,000-30,000; reference prices checked against Yahoo). Rejections were already rescued by the previous-close override, but a stale band also ACCEPTED any wrong price inside the old range. Now, when the market's last close lies outside the static band, the price must also be plausible against that close. On production data: every symbol's real close still passes; 29 stale-band symbols now reject a price that only fits the old range; 5 thinly-traded symbols (ABFRL, PFIZER, SANOFI, TORNTPOWER, WHIRLPOOL) have no usable history for the dynamic band and are rejected by their stale band exactly as before (needs the static table refreshed, a separate decision). (4) ResearchLab stays unused and is documented as superseded.",
-                                    "evidence": "debate_system/debate_weight_refinement_engine.py, data/debate/vote_log.jsonl, global_intelligence/premarket_bias_ai.py and correlation_engine.py, data_integrity/instrument_registry.py against ohlcv_daily and Yahoo closes on 2026-12-17; tests/test_audit_closeout_001.py.",
-                                    "action": "DTA-DEBATE-NULL-001, DTA-GLOBAL-UNAVAILABLE-001, DTA-BAND-STALE-ACCEPT-001. Open: refresh or delete the 37 stale entries of the static band table (owner decision: it is a protected-style safety table); a GIFT Nifty source if one becomes available."
+    },
+    {
+      "id": "L-2026-12-17-06",
+      "date": "2026-12-17",
+      "area": "module_audit",
+      "lesson": "BacktestingAI.filter_by_backtest scored each signal from a random generator seeded by the strategy name (fixed 'WR 58%, Sharpe 2.40') and raised every passing signal's confidence by 0.5 x Sharpe, so it passed 48 of 48 signals. Replaced by a real replay of each equity setup (breakout, retest, pullback, bounce) on 300 liquid stocks of daily history: stop 1.5 ATR, target 2.5-3R, 5-session hold, 0.35% cost, excess over the equal-weight universe, day-clustered t test. Production data (about 480 sessions): breakout -0.54% (382 days), retest -0.44%, pullback -0.76%, bounce -0.62% per trade net of cost, all CLEARLY_BAD. Consistent with the scanner-score and exit studies: the legacy equity setups have no edge as short-horizon trades; selection value comes from momentum, not these patterns.",
+      "evidence": "strategy_lab/real_replay.py run on a copy of the production market_behavior.db (ohlcv_daily) 2026-12-17; tests/test_real_backtest_001.py.",
+      "action": "DTA-REAL-BACKTEST-001: the gate rejects only a CLEARLY_BAD replay; strategies with no replay (options, arbitrage, knowledge-referred) and stale or missing results pass; no confidence boost. Equity signals rejected here still go to KDA (StrategyLab is observation-only). Replay refreshed daily after the close. Remaining unaudited: StrategyEvolutionAI, validation_engine, research_lab."
+    },
+    {
+      "id": "L-2026-12-17-07",
+      "date": "2026-12-17",
+      "area": "module_audit",
+      "lesson": "The three modules left unaudited, traced to their live use. (1) StrategyEvolutionAI: the GA's fitness was a hand-written formula (reward a high target multiple and a tight stop; no data), the top five went through BacktestingAI's random generator, and approved variants got a confidence_modifier of 0.5 x Sharpe from that random score. It only runs from main.py --evolve, so its in-memory EVOLVED_PARAMS was always empty in the live process (inert, but its output claimed 'approved variants will be used automatically'). evolved_strategies.json is actually written by EdgeDiscoveryEngine (62 entries, all marked approved, in-sample tree precision 0.73 mean); no live signal carries an EDG name, so they only add budget-share map entries. (2) validation_engine: stages 1, 2 and 4 (IS/OOS split, walk-forward folds, bootstrap) work on the real P&L list, but stage 3 'cross-market', stage 5 'parameter sensitivity' and stage 6 'regime robustness' re-scaled the SAME P&L list with invented constants (per-'market' volatility multipliers, random noise and drift per 'parameter step', drift and win-bias per 'regime'); the Portfolio verdict (REJECTED, 0/100 daily; the 104-trade portfolio is net negative so the verdict itself was fair) rested partly on those. Consumed only by Sandy (advisory). (3) research_lab: constructed, never called; no fabricated numbers, superseded by real_replay, shadow_bench and the experiment registry. Real-data results after the fix (VPS copy, 105 live closes): P&L by sleeve kda_carry -2,911 (58 trades), other -1,869 (27), engine_short -264 (19); by market state UP -215 (41), RANGE -2,852 (37), DOWN -2,373 (27); mean per trade -51.8, -74.3 without the best 10% of trades, 0 of the leave-one-month-out results positive; bootstrap profit probability 0%. Evolution on production prices: live-design train/out-of-sample net excess Mean_Reversion -0.69%/-0.47%, Trend_Pullback -0.78%/-0.71%; the best evolved variants were still negative on train (-0.16%, -0.03%) and worse out of sample, none approved.",
+      "evidence": "strategy_lab/strategy_evolution_ai.py, validation_engine/cross_market_test.py, parameter_sensitivity.py (_perturb), regime_robustness_test.py (REGIMES), orchestrator/master_orchestrator.py ValidationEngine block, VPS data/evolved_strategies.json and portfolio_validation_history.jsonl, run on a copy of market_behavior.db and live_orders.jsonl 2026-12-17; tests/test_real_validation_001.py.",
+      "action": "DTA-REAL-VALIDATION-001 / DTA-REAL-EVOLUTION-001: validation stages 3, 5, 6 now use real records (P&L by sleeve, by market state on the trade date, leave-out stability); a stage with fewer than two usable groups of >= 8 trades is not run and is left out of the score instead of counted as zero. Evolution fitness is the real replay on the first 70% of sessions, approval needs a CLEARLY_GOOD result on the untouched last 30%, no confidence modifier, variants are leads for the shadow bench. ResearchLab marked superseded. Open: EdgeDiscoveryEngine's 62 'approved' in-sample rules have no out-of-sample test (next audit)."
+    },
+    {
+      "id": "L-2026-12-17-08",
+      "date": "2026-12-17",
+      "area": "module_audit",
+      "lesson": "Edge Discovery audit. (1) Its decision-tree patterns were mined on ALL rows and then 'tested' on the same rows (the tester's last-20% split sat inside the mining data), so every nightly run approved its own output ('3 / 3 candidates approved', 62 rules in evolved_strategies.json, claimed precision 0.73 mean, 0.9 for the best). (2) Walk-forward on the real feature database (3,785 resolved rows, 20 symbols, 2025-08 to 2026-12): mine on the first 60%, test on the later 40%: claimed precision 0.90/0.75/0.73 fell to 0.43/0.34/0.36 against a test base rate of 0.34. Mining the SAME rows with SHUFFLED labels also produced rules claiming 0.67-0.76, so the claimed precision is a mining artefact, not evidence. (3) The first-run bootstrap generated synthetic rows whose forward return was computed from the features, so mining them only recovers the generator's formula (the production database no longer contains such rows, but the code path remained). (4) Rows added live carry a 0.0 placeholder return (1,215 of 5,000) and were counted as 'no profit' class by the miner (positive rate shown 23%, true resolved rate 34%). (5) The 62 rules were live: loaded into STRATEGY_PARAMS, into the regime controller's candidate set and into the backtest cache with invented metrics (win rate 0.60, Sharpe 1.5, 'WF=100% XMkt=100%'), and 2 of 105 live closes carry an EDG strategy name, fragmenting strategy evidence. Other modules swept: random-number scan of all live-path packages and a built-but-never-called scan of the orchestrator's 42 components. Found: GlobalDataAI fell back to a seeded random snapshot (S&P 5,199 against the real 6,974) when the live fetch failed, logged only at DEBUG; five fields of the real snapshot are 0 (SGX Nifty, India 10y, silver, EURUSD, US10Y change). ArbitrageAI is disabled and uses hardcoded data (safe). ResearchLab is the only component never called. TradeMonitor has a random +-3% price used only when no price feed exists (development).",
+      "evidence": "edge_discovery/*.py, VPS data/ede_feature_db.json and evolved_strategies.json, walk-forward and shuffled-label runs inside the live image on 2026-12-17, live journal strategy counts, docker logs, tests/test_edge_oos_001.py.",
+      "action": "DTA-EDGE-OOS-001: mine on the first 70% of resolved rows in time order, approve only when the held-out 30% shows a hit rate clearly above its base rate (exact binomial, alpha 1%, at least 30 matches) in addition to the old gates; `oos_verified` marks such rules; no synthetic bootstrap; unresolved rows excluded. Rules without `oos_verified` are not loaded by StrategyGeneratorAI, MetaStrategyController or BacktestingAI (the data file is not edited). Re-run on the production data: 0 of 6 candidates approved, 0 of 62 existing rules trusted. GlobalDataAI now returns the neutral snapshot, with a WARNING, when live data fails. Open: five zero-valued global fields are treated as data, not as unknown; the 0.0 placeholder rows are never resolved except through trade closes (enrich_with_outcomes writes a trade's realised return, a different horizon, into the latest placeholder of that symbol)."
+    },
+    {
+      "id": "L-2026-12-17-09",
+      "date": "2026-12-17",
+      "area": "module_audit",
+      "lesson": "Follow-up audit of the debate agents, stress test and regime probability model, plus the two open items. DEBATE (1,203 recorded debates, 1,062 resolved): the five debaters are almost constants. RegimeDebateAI scored 8.0 on all 1,203 (KDA-authoritative signals are approved by definition), RiskDebateAI 7.5 on 98%, SentimentAI 7.0 on 91%, MacroAnalystAI follows one market-wide number per day, TechnicalAnalystAI is 8.0 or 5.0 from a stop-distance check. The 6.5 approval threshold approved 1,061 of 1,062; it is a sizer, not a filter. Within-day rank correlation of the debate confidence with the next-5-session excess return: 0.044 (t 1.0 over 46 days): no ranking value (the late-cap ranking already moved to KDA v2). The one component with a separation is TechnicalAnalystAI's structural check: approve minus reduce_size = +0.83% within-day excess over 41 days (t 2.0, borderline), so it is kept. The debate weight refinement can never find a difference between debaters: 'accuracy' is whether (score >= 6.5) equals the direction of the outcome, and every debater approves, so every debater's accuracy equals the base rate (all six stay WAITING_FOR_EVIDENCE at 1,062 samples); its design, not its sample size, is the limit (tuning was already discontinued). STRESS TEST: a what-if on fixed shocks (VIX-calibrated random paths, beta 0.8-1.6, profit-factor stability that is a function of reward/risk); not fabricated evidence, it is a risk geometry check; earlier stage scoring found it neutral (+0.18%). Left as is. REGIME PROBABILITY MODEL: its history had actual_regime None on 500 of 500 records (the labelling the docstring promised never existed). Scored now: in 72 days it output only two states (range 42, bull_trend 30; never volatile or bear), volatile+bear probability vs next-5-session |index move| rank correlation 0.09 (about 14 independent weeks, UNDECIDED), trend probability vs next return -0.08, agreement with the independent trend label 28% (14 of 77 before filling). Its inputs were partly random until DTA-REAL-MARKET-INPUTS-001, so this history says little about the repaired inputs. It feeds a 20% blend of strategy weights only. OPEN ITEMS: (a) edge-discovery labels: enrich_with_outcomes wrote a trade's rupee P&L divided by entry price over an unrelated holding period into the latest placeholder row; replaced by next-session close-to-close returns from ohlcv_daily (the same definition as the resolved rows): 932 of 1,215 placeholders resolved on the production copy (283 left: no next session or index symbols without bars); the earlier trade-derived labels (at most the number of closed trades) cannot be told apart and remain. (b) global fields: the feed returned 0 for US10Y change, silver, EURUSD because the snapshot keys did not match the dataclass (eurusd) or were never built (us10y_change_bps, silver); now mapped: ^TNX change in bps, silver and EURUSD with changes. SGX Nifty (GIFT Nifty) and India 10-year yield have no source in the feed and stay 0.",
+      "evidence": "debate_system/multi_agent_debate.py, data/debate/vote_log.jsonl and weight_refinement_state.json on the VPS, market_simulation/strategy_resilience_ai.py, market_intelligence/regime_probability_model.py and data/regime_probability_history.json against the equal-weight liquid index (copy of market_behavior.db), data_feeds/data_feed_manager.py, run 2026-12-17; tests/test_audit_followups_001.py.",
+      "action": "DTA-REGIME-CHECK-001: daily read-only job fills actual_regime (independent label five sessions later) and records the model's rank-correlation evidence (data/research_governance/regime_model_check.jsonl); no weight or gate changed. Edge labels now come from real next-session returns, enrich_with_outcomes is a no-op. Global snapshot maps us10y_change_bps, silver and EURUSD. Debate and stress test unchanged. Open: GIFT Nifty and India 10y need a data source; debate weight refinement needs a discrimination-based accuracy if tuning is ever resumed; judge the regime model again after ~15 weeks of clean-input history."
+    },
+    {
+      "id": "L-2026-12-17-10",
+      "date": "2026-12-17",
+      "area": "module_audit",
+      "lesson": "Closing the remaining open items. (1) Debate weight refinement: 'accuracy' was whether (score >= 6.5) matches the outcome direction, tested against a fixed 0.50 null. An always-approve debater's accuracy equals the market hit rate (0.554 on 1,062 debates), which is 5 points above that null, so the engine could one day 'validate' and up-weight a debater that discriminates nothing (it had not yet because the bootstrap interval was still too wide). The null is now what a skill-less debater would score given how often it approves (p) and how often the market moved the traded way (f): p*f + (1-p)*(1-f); an always-approve debater has effect 0. A debater that really separates outcomes still validates (tested). (2) GIFT/SGX Nifty and India 10-year have no obtainable source (Yahoo has no ticker for either; the public APIs found need keys or do not cover them), so they are treated as UNKNOWN, not as a 0% move: the pre-market gap estimate no longer averages in an invented 0, the correlation bias gives the missing 5% SGX weight to the other categories, the report prints n/a. India 10y is read by no decision. (3) Data-integrity module: 37 of 80 static price bands no longer contain the real last close (RELIANCE 1,240 against 2,000-3,500, KOTAKBANK 517 against 1,500-2,800, NESTLEIND 1,315 against 20,000-30,000; reference prices checked against Yahoo). Rejections were already rescued by the previous-close override, but a stale band also ACCEPTED any wrong price inside the old range. Now, when the market's last close lies outside the static band, the price must also be plausible against that close. On production data: every symbol's real close still passes; 29 stale-band symbols now reject a price that only fits the old range; 5 thinly-traded symbols (ABFRL, PFIZER, SANOFI, TORNTPOWER, WHIRLPOOL) have no usable history for the dynamic band and are rejected by their stale band exactly as before (needs the static table refreshed, a separate decision). (4) ResearchLab stays unused and is documented as superseded.",
+      "evidence": "debate_system/debate_weight_refinement_engine.py, data/debate/vote_log.jsonl, global_intelligence/premarket_bias_ai.py and correlation_engine.py, data_integrity/instrument_registry.py against ohlcv_daily and Yahoo closes on 2026-12-17; tests/test_audit_closeout_001.py.",
+      "action": "DTA-DEBATE-NULL-001, DTA-GLOBAL-UNAVAILABLE-001, DTA-BAND-STALE-ACCEPT-001. Open: refresh or delete the 37 stale entries of the static band table (owner decision: it is a protected-style safety table); a GIFT Nifty source if one becomes available."
+    },
+    {
+      "id": "L-2027-01-01-01",
+      "date": "2027-01-01",
+      "area": "holding period",
+      "lesson": "At the live ticket size no long signal survives a 5-session hold. Costs are 0.49% per round trip at Rs 7,000 (0.61% at Rs 4,500, 0.35% at Rs 20,000) because the depository fee is flat; the best 5-session signal earns +0.01% net. The momentum family turns positive at 10 sessions and pays most at 20 (+1.63% net, excess +1.50%, t 2.7, both halves).",
+      "evidence": "562 sessions, point-in-time top-300 by traded value, next-open entry; charges measured on 196 broker fills.",
+      "action": "Momentum gate live for the 5-session lane; a 20-session hold is proposed to the owner."
+    },
+    {
+      "id": "L-2027-01-01-02",
+      "date": "2027-01-01",
+      "area": "position truth",
+      "lesson": "A broker-side stop and a software stop with one trigger race each other. The broker usually wins, so every exit path must first ask whether the stop already filled; the day it fills, positions show -9 and holdings still show 9, so neither book alone says flat.",
+      "evidence": "CUPID 2026-12-22: broker sold at 397.65, the software exit was rejected, the position left the monitor and stayed open for ten days; its loss was marked learned with P&L 0.",
+      "action": "book_broker_stop_fills, resolve_missing_positions, and the monitor keeps a position whose exit failed."
+    },
+    {
+      "id": "L-2027-01-01-03",
+      "date": "2027-01-01",
+      "area": "position truth",
+      "lesson": "Two books of the same fact drift unless one is derived from the other. close_position updated the orders but not the portfolio, so the exposure guard counted every closed trade as open until a restart.",
+      "evidence": "2026-12-22 to 12-30: 60 approved entries refused at a reported 88-93% exposure with about 16% deployed.",
+      "action": "The portfolio book is recomputed from open orders on every close."
+    },
+    {
+      "id": "L-2027-01-01-04",
+      "date": "2027-01-01",
+      "area": "inputs",
+      "lesson": "A hard-coded fallback that is always merged in is not a fallback. The 38 static names carried July indicators plus random noise and produced half of the scanner-driven live trades.",
+      "evidence": "Hard-coded against real RSI: correlation 0.05, mean error 12 points; 26 of 38 prices outside their support/resistance.",
+      "action": "Recomputed daily from stored bars; a name without current bars is not scanned."
+    },
+    {
+      "id": "L-2027-01-01-05",
+      "date": "2027-01-01",
+      "area": "feed",
+      "lesson": "Dhan quotes 141 symbols in one 0.24 s call but refuses a second call within a second. The router asked it only for 28 hand-mapped names and sent 88% of candidates to Yahoo, which took 8 to 38 s and got cycles aborted.",
+      "evidence": "21 of 55 OpportunityEngine runs from 2026-12-18 to 12-30 exceeded 90 s; no decision at all on 21 and 28 December.",
+      "action": "Every listed equity is priced by Dhan, market-quote calls are spaced 1.05 s apart, and a late fetch is kept."
+    },
+    {
+      "id": "L-2027-01-01-06",
+      "date": "2027-01-01",
+      "area": "measurement",
+      "lesson": "Judge strategies on broker fills and billed charges. The journal booked quoted exit prices and an older brokerage model, and carry expiries gross.",
+      "evidence": "100 trades matched to fills: journal -Rs 3,694, true -Rs 1,973 (gross -Rs 229, charges Rs 1,744).",
+      "action": "data/reconciliation/trade_truth.json feeds the scorecard, sleeves, decision quality, sleeve stop rule and scale-up gate."
     }
   ]
 }

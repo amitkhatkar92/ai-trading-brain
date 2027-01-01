@@ -307,7 +307,17 @@ class OptionResearchObserver:
                    marked_at=_now().isoformat(), liquidation_premium=abs(liquidation) / row["base_quantity"],
                    pnl_method="LIVE_BID_ASK_WITH_ESTIMATED_COSTS")
 
+    @staticmethod
+    def _market_open(now: datetime | None = None) -> bool:
+        from config import is_nse_holiday
+        now = now or _now()
+        return not is_nse_holiday(now.date()) and (9, 15) <= (now.hour, now.minute) <= (15, 30)
+
     def refresh(self) -> None:
+        # Option quotes exist only while the exchange is open. Refreshing around the clock asked for
+        # a dead chain every cycle, all night (about 20,000 warnings in two weeks) and learned nothing.
+        if not self._market_open():
+            return
         from execution_engine.options_order_manager import DTE_EXIT_DAYS
         with self._lock:
             keys = [key for key, row in self.rows.items()

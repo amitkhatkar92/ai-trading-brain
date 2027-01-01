@@ -341,9 +341,12 @@ class TradeMonitor:
             if not action and _AE_ENABLED and not _sym_degraded:
                 action = self._adaptive_check(oid, order, ltp)
             if action:
-                self._act(oid, order, ltp, action)
-                if action in ("close_target", "close_emergency", "close_eod",
-                              "close_sl", "adaptive_exit"):
+                # Only a confirmed close leaves the monitor. A failed exit (broker reject, outage) used
+                # to drop the position here although the log promised a retry, leaving real shares
+                # with no software stop or target.
+                _done = self._act(oid, order, ltp, action)
+                if _done and action in ("close_target", "close_emergency", "close_eod",
+                                        "close_sl", "adaptive_exit"):
                     closed_ids.append(oid)
 
         for oid in closed_ids:
@@ -899,7 +902,8 @@ class TradeMonitor:
         # adaptive_exit sub-reason is resolved at call time from _adaptive_reasons
     }
 
-    def _act(self, oid: str, order: OrderRecord, ltp: float, action: str):
+    def _act(self, oid: str, order: OrderRecord, ltp: float, action: str) -> bool:
+        """Execute an exit decision. False means the position is still open and must stay monitored."""
         # ── Human-readable log description (never written to journal) ─────────
         _log_reason_map = {
             "close_target":    f"Target hit at {ltp:.2f}",
@@ -921,17 +925,6 @@ class TradeMonitor:
         else:
             canonical_reason = self._CANONICAL_REASON.get(action, action)
 
-        # Record in performance analytics layer
-        try:
-            was_extended     = bool(self._extended.get(oid, False))
-            adaptive_reason  = self._adaptive_reasons.get(oid)
-            r_at_ext         = self._r_at_extension.get(oid, 0.0)
-            self._analytics.record_closed_trade(
-                order, ltp, action, adaptive_reason, was_extended
-            )
-        except Exception as _ae:
-            log.debug("[TradeAnalytics] record failed (non-fatal): %s", _ae)
-
         if self._order_manager:
             # D-009: suppress re-trigger if a previous close attempt already failed.
             # Prevents duplicate broker close orders when broker is temporarily unavailable.
@@ -945,17 +938,30 @@ class TradeMonitor:
                     order.symbol, oid, _fail_count, _CLOSE_FAIL_SUPPRESS_CYCLES,
                     _CLOSE_FAIL_SUPPRESS_CYCLES - _fail_count,
                 )
-                return
+                return False
             closed_ok = self._order_manager.close_position(oid, ltp, reason=canonical_reason)
             if closed_ok:
                 self._close_failed.pop(oid, None)
+            elif isinstance(order.status, str) and order.status in ("closed", "cancelled"):
+                pass                                 # closed by another path in the same cycle
             else:
-                self._close_failed[oid] = self._close_failed.get(oid, 0) + 1
+                # 1 = failed now; the next two cycles are suppressed, then it is tried again
+                self._close_failed[oid] = 1
                 log.error(
                     "[TradeMonitor] \u274c close_position returned False for %s %s \u2014 "
                     "will retry after %d suppression cycle(s). Operator should verify broker state.",
                     order.symbol, oid, _CLOSE_FAIL_SUPPRESS_CYCLES - 1,
                 )
+                return False
+
+        # Record in performance analytics layer (only for an exit that really happened)
+        try:
+            self._analytics.record_closed_trade(
+                order, ltp, action, self._adaptive_reasons.get(oid), bool(self._extended.get(oid, False))
+            )
+        except Exception as _ae:
+            log.debug("[TradeAnalytics] record failed (non-fatal): %s", _ae)
+        return True
 
     # ── LTPGuard threshold ────────────────────────────────────────────
     _LTP_GUARD_MAX_DEVIATION   = 0.20  # flag prices that deviate >20% from last known
@@ -1016,6 +1022,16 @@ class TradeMonitor:
         return False
 
     @staticmethod
+    def _within_session_band(symbol: str, price: float) -> bool:
+        """True when a previous-close band exists for the symbol and contains the price."""
+        try:
+            from data_integrity.session_close_reference import plausible_band
+            band = plausible_band(symbol)
+            return bool(band) and band[1] <= price <= band[2]
+        except Exception:
+            return False
+
+    @staticmethod
     def _fetch_from_scanner_cache(symbol: str) -> Optional[float]:
         """Pull symbol price from the equity-scanner cache (no network call)."""
         try:
@@ -1039,6 +1055,14 @@ class TradeMonitor:
                 baseline = self._last_good_ltp.get(order.order_id, order.entry_price)
                 if baseline > 0:
                     deviation = abs(candidate - baseline) / baseline
+                    if deviation > self._LTP_GUARD_MAX_DEVIATION and self._within_session_band(symbol, candidate):
+                        # After a restart the baseline is the ENTRY price, so a carried position that had
+                        # really moved 20% was frozen at entry and its stop or target could never fire.
+                        # The previous session's close is the better witness.
+                        log.info("[LTPGuard] %s feed=%.2f is %.0f%% from the baseline %.2f but inside today's "
+                                 "session band: accepted.", symbol, candidate, deviation * 100, baseline)
+                        self._last_good_ltp[order.order_id] = candidate
+                        deviation = 0.0
                     if deviation > self._LTP_GUARD_MAX_DEVIATION:
                         # Step 1 — try equity-scanner cache as independent source
                         cached = self._fetch_from_scanner_cache(symbol)

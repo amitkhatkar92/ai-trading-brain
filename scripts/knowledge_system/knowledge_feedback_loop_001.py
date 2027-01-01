@@ -328,6 +328,8 @@ def run_loop(
     # Runs pending KSL_AUTO hypotheses through statistical validation.
     # Fully automated (no human review step). Non-fatal on any failure.
     try:
+        from research_governance.governor import require_running
+        require_running("rsl001_ranking_self_learning")       # no new ranking candidates once discontinued
         from scripts.knowledge_system.ranking_hypothesis_validator_001 import (
             validate_pending_hypotheses,
         )

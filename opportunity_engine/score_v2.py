@@ -76,6 +76,52 @@ def v2_raw(mom_pct: Optional[float], prox: float) -> float:
     return W_MOMENTUM * (0.5 if mom_pct is None else mom_pct) + W_PROXIMITY * prox
 
 
+DISTRIBUTION_FILE = os.path.join("data", "momentum_distribution.json")
+SHADOW_COMPONENT = "low_momentum_buys"
+
+
+def save_distribution(values: Dict[str, Optional[float]], path: Optional[str] = None) -> None:
+    """Store the universe's momentum values so a name outside the candidate file can be placed in them."""
+    try:
+        from datetime import date
+        ordered = sorted(v for v in values.values() if v is not None)
+        if len(ordered) < 100:
+            return
+        path = path or DISTRIBUTION_FILE
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"date": date.today().isoformat(), "values": [round(v, 5) for v in ordered]}, fh)
+        os.replace(tmp, path)
+    except OSError as exc:
+        log.debug("[ScoreV2] momentum distribution not saved: %s", exc)
+
+
+def universe_percentile(momentum: Optional[float], path: Optional[str] = None) -> Optional[float]:
+    """Percentile (0..1) of a 12-1 momentum value within the last stored universe; None when unknown."""
+    if momentum is None:
+        return None
+    try:
+        from bisect import bisect_left
+        with open(path or DISTRIBUTION_FILE, encoding="utf-8") as fh:
+            values = json.load(fh)["values"]
+        return round(min(bisect_left(values, float(momentum)) / (len(values) - 1), 1.0), 3)
+    except (OSError, ValueError, KeyError, ZeroDivisionError):
+        return None
+
+
+def split_by_momentum(signals: List[Any], minimum: float) -> tuple:
+    """(kept, shadowed): equity BUYs of the carry lane below the momentum minimum, or of unknown momentum, are
+    shadowed. Shorts, options, arbitrage and the engine and sleeve lanes are never touched."""
+    kept, shadowed = [], []
+    for s in signals:
+        carry_buy = (getattr(s.direction, "value", s.direction) == "BUY"
+                     and getattr(s.signal_type, "value", s.signal_type) == "equity"
+                     and not getattr(s, "selection_engine", False) and not getattr(s, "positional_sleeve", False))
+        pct = getattr(s, "momentum_pct", None)
+        (shadowed if minimum > 0 and carry_buy and (pct is None or pct < minimum) else kept).append(s)
+    return kept, shadowed
+
+
 # ── live switch ─────────────────────────────────────────────────────────────
 _CACHE: Dict[str, Any] = {"at": 0.0, "mtime": None, "value": True}
 
@@ -132,7 +178,9 @@ def apply_to_candidates(processed: List[Dict[str, Any]], floor: float) -> int:
     """Re-order scanner candidates by v2. Sets mom_pct/score_v2 on every row; replaces `score` only for rows the
     legacy score already admits (>= floor), mapping v2 into [floor, 1]. Returns how many rows changed order basis."""
     try:
-        pct = percentiles({r["symbol"]: r.get("mom_12_1") for r in processed})
+        momentum = {r["symbol"]: r.get("mom_12_1") for r in processed}
+        pct = percentiles(momentum)
+        save_distribution(momentum)
         use = enabled()
         updates = []
         for r in processed:

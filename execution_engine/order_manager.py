@@ -1491,7 +1491,9 @@ class OrderManager:
             old, new_state, adopted = self._load_orphan_state(), {}, []
             for r in rows:
                 sym = r["symbol"]
-                if r["diff"] <= 0 or sym in excluded or sym in unsettled:
+                # A tracked short the broker has already covered also shows diff > 0 with nothing
+                # held; adopting that would invent a long and later sell it into a real short.
+                if r["diff"] <= 0 or r.get("broker_qty", 0) < r["diff"] or sym in excluded or sym in unsettled:
                     continue
                 prev = old.get(sym)
                 first = prev["first_seen"] if prev and prev.get("diff") == r["diff"] else now.isoformat()
@@ -1571,12 +1573,201 @@ class OrderManager:
                 if status in ("REJECTED", "CANCELLED"):
                     return f"{status}: {fill.get('detail', '') or ''}".strip()
                 if status in ("FILLED", "PARTIALLY_FILLED"):
+                    if status == "FILLED":
+                        self._last_exit_fill = (str(exit_order_id), fill.get("actual_fill_price"))
                     return None
                 if attempt < 2:
                     time.sleep(1.0)
         except Exception as exc:
             log.debug("[ExitVerify] status check failed for %s: %s", exit_order_id, exc)
         return None
+
+    def _executed_exit_price(self, exit_order_id: Optional[str], quoted: float) -> float:
+        """The broker's fill price for this exit when it is known, else the quoted price."""
+        oid, price = self.__dict__.get("_last_exit_fill", ("", None))
+        if exit_order_id and oid == str(exit_order_id) and isinstance(price, (int, float)) and price > 0:
+            return float(price)
+        return quoted
+
+    # ── exits the broker executed by itself (stop-loss orders) ───────────────
+    def _stop_fill(self, rec: "OrderRecord", sl_order_id: Optional[str] = None) -> Optional[float]:
+        """Fill price when this record's broker-side stop executed in full today, else None.
+
+        The broker stop and the software stop share one trigger, so the broker usually sells first.
+        Without this the system sent a second exit, had it rejected ("sell more than you hold") and
+        tracked the dead position for ever (CUPID, 2026-12-22)."""
+        sl_id = sl_order_id or rec.sl_order_id
+        if (self._paper_mode or not self._broker or not isinstance(sl_id, str) or not sl_id
+                or not hasattr(self._broker, "get_fill_details")):
+            return None
+        today = datetime.now().date()
+        placed_today = (rec.sl_placed_date == today.isoformat()
+                        or (not rec.sl_placed_date and rec.placed_at and rec.placed_at.date() == today))
+        if not placed_today:
+            return None                          # DAY order from an earlier session: not queryable
+        try:
+            fill = self._broker.get_fill_details(sl_id)
+            if not isinstance(fill, dict) or str(fill.get("status", "")).upper() != "FILLED":
+                return None
+            price, qty = float(fill.get("actual_fill_price") or 0), int(fill.get("filled_quantity") or 0)
+            return price if price > 0 and qty >= rec.quantity else None
+        except Exception as exc:
+            log.debug("[BrokerStopFill] %s: check skipped (%s).", rec.symbol, exc)
+            return None
+
+    def book_broker_stop_fills(self) -> List[str]:
+        """Close every open record whose broker stop has executed, at the broker's fill price.
+        Called at the start of each monitor cycle. Sends no order. Never raises."""
+        booked: List[str] = []
+        if self._paper_mode or not self._broker:
+            return booked
+        for oid, rec in list(self._orders.items()):
+            try:
+                if rec.status != "open" or not rec.sl_order_id:
+                    continue
+                price = self._stop_fill(rec)
+                if price and self.close_position(oid, price, reason="STOP_HIT", already_exited=True):
+                    booked.append(oid)
+            except Exception as exc:
+                log.warning("[BrokerStopFill] %s %s failed (non-critical): %s", rec.symbol, oid, exc)
+        return booked
+
+    MISSING_CONFIRM_MINUTES = 30      # the broker must show the shares missing for this long
+    MISSING_AUDIT_EVERY_MINUTES = 15
+
+    def resolve_missing_positions(self, now: Optional[datetime] = None) -> List[str]:
+        """Close tracked positions the broker no longer holds, using the broker's own exit fill.
+
+        Covers every exit this system did not see (a stop filled while it was down, a manual sale,
+        the broker's square-off). A record is closed only when the books show the shares missing on
+        audits at least MISSING_CONFIRM_MINUTES apart AND the trade history contains a matching
+        opposite fill that no journaled close already explains. Otherwise it is left for the health
+        check: a price is never invented. Sends no order. Never raises."""
+        resolved: List[str] = []
+        try:
+            if self._paper_mode or not self._broker:
+                return resolved
+            now = now or datetime.now()
+            last = self.__dict__.get("_missing_audit_at")
+            if last and (now - last) < timedelta(minutes=self.MISSING_AUDIT_EVERY_MINUTES):
+                return resolved
+            self._missing_audit_at = now
+            rows = self.audit_untracked_holdings()
+            if rows is None:
+                return resolved
+            seen, current = self.__dict__.get("_missing_seen", {}), {}
+            for r in rows:
+                sym, tracked, broker_qty = r["symbol"], r["tracked_qty"], r["broker_qty"]
+                sign = 1 if tracked > 0 else -1
+                missing = sign * tracked - max(0, sign * broker_qty)
+                if not tracked or missing <= 0:
+                    continue
+                first = seen.get(sym, now)
+                current[sym] = first
+                if now - first < timedelta(minutes=self.MISSING_CONFIRM_MINUTES):
+                    continue
+                recs = sorted((o for o in self._orders.values()
+                               if o.symbol.upper() == sym and o.status == "open"
+                               and (o.direction == "BUY") == (sign > 0)
+                               and str(o.fill_status).upper() not in ("PENDING", "REJECTED", "CANCELLED")),
+                              key=lambda o: o.placed_at or now)
+                for rec in recs:
+                    if rec.quantity > missing:
+                        continue
+                    fill = self._find_broker_exit(rec, now)
+                    if fill is None:
+                        log.warning("[MissingPosition] %s %s: the broker does not hold these %d shares and no "
+                                    "exit fill was found yet. Left open for the next audit.",
+                                    sym, rec.order_id, rec.quantity)
+                        continue
+                    price, when = fill
+                    near_stop = rec.stop_loss > 0 and abs(price / rec.stop_loss - 1.0) <= 0.015
+                    if self.close_position(rec.order_id, price, reason="STOP_HIT" if near_stop else "BROKER_EXIT",
+                                           already_exited=True, exit_time=when):
+                        missing -= rec.quantity
+                        resolved.append(rec.order_id)
+                        current.pop(sym, None)
+            self._missing_seen = current
+        except Exception as exc:
+            log.warning("[MissingPosition] failed (non-critical): %s", exc)
+        return resolved
+
+    def _find_broker_exit(self, rec: "OrderRecord", now: datetime) -> Optional[tuple]:
+        """(price, time) of the broker fill that closed this record, or None."""
+        from analysis.broker_pnl_reconciliation import fetch_broker_trades
+        if not rec.placed_at:
+            return None
+        trades = fetch_broker_trades(self._broker, rec.placed_at.date(), now.date())
+        # The entry order in the same history names the security, so this does not depend on the
+        # instrument list, which loads in the background after a start (or may fail to load).
+        sec_id = next((t["security_id"] for t in trades if t["order_id"] == rec.order_id), None) \
+            or self._broker_security_id(rec.symbol)
+        if not sec_id:
+            return None
+        exit_side = "SELL" if rec.direction == "BUY" else "BUY"
+        orders: Dict[str, List[Dict[str, Any]]] = {}
+        for t in trades:
+            if t["security_id"] == str(sec_id) and str(t["side"]).upper() == exit_side:
+                orders.setdefault(t["order_id"], []).append(t)
+        explained = self._journaled_close_times(rec.symbol)
+        best = None
+        for fills in orders.values():
+            qty = sum(f["qty"] for f in fills)
+            when = datetime.fromisoformat(str(min(f["time"] for f in fills)).replace(" ", "T")[:19])
+            if qty != rec.quantity or when <= rec.placed_at:
+                continue
+            if any(abs((when - c).total_seconds()) < 900 for c in explained):
+                continue                         # this fill belongs to a close already recorded
+            if best is None or when < best[1]:
+                best = (sum(f["qty"] * f["price"] for f in fills) / qty, when)
+        return best
+
+    @staticmethod
+    def _journaled_close_times(symbol: str) -> List[datetime]:
+        times: List[datetime] = []
+        try:
+            with open(LIVE_ORDER_LOG, encoding="utf-8") as fh:
+                for line in fh:
+                    if '"CLOSE"' not in line or symbol not in line:
+                        continue
+                    row = json.loads(line)
+                    if row.get("event") == "CLOSE" and row.get("symbol") == symbol:
+                        stamp = datetime.fromisoformat(row.get("broker_exit_time") or row["timestamp"])
+                        times.append(stamp.astimezone().replace(tzinfo=None) if stamp.tzinfo else stamp)
+        except (OSError, ValueError, KeyError):
+            pass
+        return times
+
+    def _release_portfolio_position(self, symbol: str) -> None:
+        """Make the portfolio book match the open records for a symbol after a close.
+
+        close_position() never did this, so every closed trade kept counting as open exposure until
+        the next restart: the 85% exposure guard reported 88-93% with about Rs 8,000 of Rs 50,000
+        deployed and rejected 60 approved entries between 2026-12-22 and 2026-12-30."""
+        pos = self._portfolio.positions.get(symbol)
+        if pos is None:
+            return
+        left = [o for o in list(self._orders.values()) if o.symbol == symbol and o.status in ("open", "closing")]
+        if not left:
+            self._portfolio.positions.pop(symbol, None)
+            return
+        qty = sum(o.quantity for o in left)
+        if qty > 0:
+            pos.avg_entry_price = sum((o.actual_fill_price or o.entry_price) * o.quantity for o in left) / qty
+            pos.quantity = qty if pos.quantity >= 0 else -qty
+
+    @staticmethod
+    def _round_trip_cost(rec: "OrderRecord", exit_price: float) -> float:
+        """Modelled brokerage, taxes and depository charge for this trade (0 if the model is unavailable)."""
+        try:
+            from models.transaction_costs import get_cost_model, InstrumentType
+            return float(get_cost_model().compute(
+                symbol=rec.symbol, quantity=abs(rec.quantity), entry_price=rec.entry_price, exit_price=exit_price,
+                instrument_type=(InstrumentType.EQUITY_DELIVERY if rec.product_type == "CNC"
+                                 else InstrumentType.EQUITY_INTRADAY),
+            ).total_cost)
+        except Exception:
+            return 0.0
 
     def _alert_exit_rejected(self, rec: "OrderRecord", exit_order_id: str, detail: str) -> None:
         log.error("[ExitRejected] %s %s exit order %s was %s — position kept OPEN, will retry.",
@@ -1596,7 +1787,11 @@ class OrderManager:
 
     def close_position(self, order_id: str,
                         exit_price: float,
-                        reason: str = "manual") -> bool:
+                        reason: str = "manual",
+                        already_exited: bool = False,
+                        exit_time: Optional[datetime] = None) -> bool:
+        """Exit a position and record it. `already_exited=True` only records it: the broker has
+        already executed the exit at `exit_price` (at `exit_time`, default now); no order is sent."""
         rec = self._orders.get(order_id)
         if not rec or rec.status != "open":
             return False
@@ -1616,6 +1811,13 @@ class OrderManager:
         # to reference the same book (CNC vs INTRADAY) as the position it opened.
         close_dir = "SELL" if rec.direction == "BUY" else "BUY"
 
+        # The broker's own stop may have executed since the last cycle.
+        if not already_exited:
+            _stop_price = self._stop_fill(rec)
+            if _stop_price:
+                exit_price, reason, already_exited = _stop_price, "STOP_HIT", True
+        _broker_stop_id = rec.sl_order_id if already_exited else ""
+
         # DTA-PHANTOM-EXIT-001: verify the broker still genuinely holds this
         # position before firing a reversing order. Without this, a stale
         # internal record (broker already flattened the position — e.g. its
@@ -1632,13 +1834,17 @@ class OrderManager:
         # any uncertainty (API error, or the broker genuinely still holds
         # it) falls through to the normal exit path below, so this can never
         # block a real, legitimate close.
-        _phantom_exit = (
+        _phantom_exit = already_exited or (
             not self._paper_mode
             and self._broker
             and not order_id.startswith("SIM_")
             and self._broker_confirms_no_open_position(rec.symbol)
         )
-        if _phantom_exit:
+        if already_exited:
+            log.warning("[BrokerStopFill] %s %s was already exited by the broker at %.2f (%s). Recording the "
+                        "close; no order sent.", rec.symbol, order_id, exit_price, reason)
+            _exit_order_id = (_broker_stop_id if exit_time is None else "") or "BROKER_EXIT"
+        elif _phantom_exit:
             log.warning(
                 "[PhantomExitGuard] %s %s — broker confirms NO open position "
                 "(already flattened, most likely by its own auto square-off). "
@@ -1648,13 +1854,20 @@ class OrderManager:
             )
             _exit_order_id = "PHANTOM_ALREADY_FLAT"
         else:
+            _sl_id = rec.sl_order_id
             self._cancel_broker_sl(rec)
-            _exit_order_id = self._broker_place(rec.symbol, close_dir, rec.quantity, exit_price,
-                                                order_type="MARKET", product_type=rec.product_type)
-            _exit_rejected = self._exit_order_rejected(_exit_order_id)
-            if _exit_rejected:
-                self._alert_exit_rejected(rec, _exit_order_id, _exit_rejected)
-                return False
+            _stop_price = self._stop_fill(rec, _sl_id) if _sl_id else None
+            if _stop_price:                      # the stop executed while it was being cancelled
+                exit_price, reason, _phantom_exit = _stop_price, "STOP_HIT", True
+                _exit_order_id = _sl_id
+            else:
+                _exit_order_id = self._broker_place(rec.symbol, close_dir, rec.quantity, exit_price,
+                                                    order_type="MARKET", product_type=rec.product_type)
+                _exit_rejected = self._exit_order_rejected(_exit_order_id)
+                if _exit_rejected:
+                    self._alert_exit_rejected(rec, _exit_order_id, _exit_rejected)
+                    return False
+                exit_price = self._executed_exit_price(_exit_order_id, exit_price)
         # D-001: If live broker rejected the exit order, do NOT mark closed — position
         # stays open in local state so TradeMonitor will retry on the next cycle.
         if not self._paper_mode and not _phantom_exit and _exit_order_id is None:
@@ -1682,28 +1895,16 @@ class OrderManager:
             pnl = -pnl
 
         # Deduct real transaction costs (brokerage, STT, exchange charges, GST)
-        try:
-            from models.transaction_costs import get_cost_model, InstrumentType
-            _itype = (InstrumentType.EQUITY_DELIVERY if rec.product_type == "CNC"
-                      else InstrumentType.EQUITY_INTRADAY)
-            _cost = get_cost_model().compute(
-                symbol=rec.symbol,
-                quantity=abs(rec.quantity),
-                entry_price=rec.entry_price,
-                exit_price=exit_price,
-                instrument_type=_itype,
-            )
-            pnl -= _cost.total_cost
-            log.debug("[OrderManager] TxnCost %s: ₹%.0f  NetPnL=₹%+.0f",
-                      rec.symbol, _cost.total_cost, pnl)
-        except Exception:
-            pass
+        _cost = self._round_trip_cost(rec, exit_price)
+        pnl -= _cost
+        log.debug("[OrderManager] TxnCost %s: Rs%.0f  NetPnL=Rs%+.0f", rec.symbol, _cost, pnl)
 
         rec.status       = "closed"
         rec.pnl          = round(pnl, 2)
-        rec.closed_at    = datetime.now()
+        rec.closed_at    = exit_time or datetime.now()
         rec.close_reason = reason          # stamp exit reason for downstream classification
         self._portfolio.realised_pnl += pnl
+        self._release_portfolio_position(rec.symbol)
         try:
             from knowledge_system.option_research_observer import observe_equity_exit
             observe_equity_exit(rec, exit_price, reason)
@@ -1829,10 +2030,15 @@ class OrderManager:
                 log.debug("[OrderManager] Closed-registry write failed: %s", rf_exc)
         else:
             # Live mode: append CLOSE to live journal for restart recovery
-            self._append_live_journal(
-                "CLOSE", rec,
-                extra={"exit_price": exit_price, "pnl": pnl, "reason": reason},
-            )
+            _extra = {"exit_price": exit_price, "pnl": pnl, "reason": reason, "exit_order_id": _exit_order_id}
+            if exit_time is not None:
+                _extra["broker_exit_time"] = exit_time.isoformat()
+                try:
+                    from learning_system.eod_trade_dedup import unmark
+                    unmark(rec.order_id)
+                except Exception:
+                    pass
+            self._append_live_journal("CLOSE", rec, extra=_extra)
         try:
             from notifications.notifier_manager import get_notifier
             _r_mult = rec.r_multiple
@@ -1881,7 +2087,9 @@ class OrderManager:
         # Use getattr for safety when OrderManager is constructed via __new__ in tests.
         _rg = getattr(self, "_risk_guardian", None)
         _rg_oids = getattr(self, "_rg_recorded_oids", None)
-        if _rg is not None and (_rg_oids is None or order_id not in _rg_oids):
+        # A loss the broker realised on an earlier day must not count toward today's loss limit.
+        _today_exit = exit_time is None or exit_time.date() == datetime.now().date()
+        if _rg is not None and _today_exit and (_rg_oids is None or order_id not in _rg_oids):
             try:
                 if _rg_oids is not None:
                     _rg_oids.add(order_id)
@@ -4006,10 +4214,15 @@ class OrderManager:
                     rec.symbol, age_td, max_carry, _cal_ceil, age_cal,
                 )
                 continue
+            _stop_price = self._stop_fill(rec)
+            if _stop_price:
+                if self.close_position(oid, _stop_price, reason="STOP_HIT", already_exited=True):
+                    expired += 1
+                continue
             to_expire.append((oid, rec, age_td, age_cal, max_carry))
 
         if not to_expire:
-            return 0
+            return expired
 
         # Batch-fetch live prices for expiring symbols not already in live_prices
         _ltp_map: Dict[str, float] = dict(live_prices or {})
@@ -4040,7 +4253,7 @@ class OrderManager:
                 fh = open(PAPER_TRADE_LOG, "a", newline="", encoding="utf-8")
             except Exception as exc:
                 log.error("[CarryExpiry] Cannot open journal for writing: %s", exc)
-                return 0
+                return expired
 
             try:
                 w = csv.DictWriter(fh, fieldnames=_JOURNAL_HEADER)
@@ -4088,6 +4301,7 @@ class OrderManager:
                     # reaching this path (e.g. a SELL/SHORT entry, or a
                     # pre-fix legacy record) are unaffected — the broker
                     # already force-closed those same day, exactly as before.
+                    _cnc_exit_oid = None
                     if rec.product_type == "CNC" and not self._paper_mode:
                         # DTA-PHANTOM-EXIT-001: same broker-position check as
                         # close_position() — never fire a reversing order
@@ -4111,6 +4325,8 @@ class OrderManager:
                                 if _cnc_rejected:
                                     self._alert_exit_rejected(rec, _cnc_exit_oid, _cnc_rejected)
                                     _cnc_exit_oid = None
+                                else:
+                                    exit_price = self._executed_exit_price(_cnc_exit_oid, exit_price)
                             if not _cnc_exit_oid:
                                 log.error(
                                     "[CarryExpiry] CNC exit order FAILED for %s %s — "
@@ -4127,6 +4343,8 @@ class OrderManager:
                         pnl = round((exit_price - _entry_for_pnl) * rec.quantity, 2)
                     else:
                         pnl = round((_entry_for_pnl - exit_price) * rec.quantity, 2)
+                    # Net of costs like every other exit: carry expiries (the winners) were booked gross.
+                    pnl = round(pnl - self._round_trip_cost(rec, exit_price), 2)
 
                     # Per-position try/except: a write failure for one position
                     # rolls back to "open" so it retries cleanly next cycle rather
@@ -4159,13 +4377,16 @@ class OrderManager:
                         rec.status = "closed"
                         rec.governance_state = "CLOSED"  # no longer exposure-active
                         rec.closed_at = now              # timestamp for GovernanceScoreAudit
+                        rec.pnl, rec.close_reason = pnl, "SESSION_EXPIRED"
+                        self._portfolio.realised_pnl += pnl
                         if not self._paper_mode:
                             # Live restart recovery reads only the live journal. Without this
                             # CLOSE a restart resurrects the order as open and expires it again,
                             # sending a real SELL against whatever shares the symbol now holds.
                             self._append_live_journal(
                                 "CLOSE", rec,
-                                extra={"exit_price": exit_price, "pnl": pnl, "reason": "SESSION_EXPIRED"},
+                                extra={"exit_price": exit_price, "pnl": pnl, "reason": "SESSION_EXPIRED",
+                                       "exit_order_id": _cnc_exit_oid},
                             )
                         try:
                             from knowledge_system.option_research_observer import observe_equity_exit
@@ -4181,7 +4402,7 @@ class OrderManager:
                             pass
                         rec._last_retry_ts = None   # clear backoff on success
                         self._closed_ids_today.add(oid)
-                        self._portfolio.positions.pop(rec.symbol, None)
+                        self._release_portfolio_position(rec.symbol)
                         # Prune from the persistence sidecar — position is done.
                         self._update_expiry_retry_sidecar(oid, 0)
                         expired += 1

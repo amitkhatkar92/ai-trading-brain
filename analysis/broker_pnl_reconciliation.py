@@ -15,14 +15,18 @@ import json
 import logging
 import os
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
 log = logging.getLogger(__name__)
 
 _DIR = os.path.join("data", "reconciliation")
 _JOURNAL = os.path.join("data", "live", "live_orders.jsonl")
+TRUTH_PATH = os.path.join("data", "reconciliation", "trade_truth.json")
+_CHARGES = ("stt", "sebiTax", "brokerageCharges", "serviceTax", "exchangeTransactionCharges", "stampDuty")
+DP_CHARGE_INR = 14.75     # per delivery sale; billed separately, absent from the trade history
 LOOKBACK_DAYS = 14
+LIVE_START = date(2026, 9, 14)
 # A day or symbol is flagged only when the gap is larger than modelled costs and rounding could explain.
 PNL_TOLERANCE_INR = 25.0
 
@@ -129,8 +133,93 @@ def fetch_broker_trades(broker: Any, start: date, end: date, max_pages: int = 40
             continue
         out.append({"symbol": sym, "side": t.get("transactionType"), "qty": int(t.get("tradedQuantity") or 0),
                     "price": float(t.get("tradedPrice") or 0.0), "time": ts,
-                    "order_id": str(t.get("orderId") or ""), "security_id": str(t.get("securityId") or "")})
+                    "order_id": str(t.get("orderId") or ""), "security_id": str(t.get("securityId") or ""),
+                    "product": str(t.get("productType") or ""),
+                    "charges": sum(float(t.get(k) or 0.0) for k in _CHARGES)})
     return out
+
+
+def build_trade_truth(trades: Iterable[Dict[str, Any]], journal_path: str = _JOURNAL) -> Dict[str, Dict[str, Any]]:
+    """What each journaled trade really earned: {order_id: {entry, exit, gross, charges, net, ...}}.
+
+    Entry and exit are the broker's average fill prices and the charges are the ones it billed. Exits are
+    matched by the journaled exit order id, else (older rows) by symbol, side, quantity and nearest time
+    within a day, each broker order used once. A trade without both fills is left out, never estimated.
+    """
+    orders: Dict[str, Dict[str, Any]] = {}
+    for t in trades:
+        o = orders.setdefault(t["order_id"], {"symbol": t["symbol"], "side": str(t["side"]).upper(), "qty": 0,
+                                              "value": 0.0, "charges": 0.0, "time": t["time"],
+                                              "product": t.get("product", "")})
+        o["qty"] += t["qty"]
+        o["value"] += t["qty"] * t["price"]
+        o["charges"] += t.get("charges", 0.0)
+        o["time"] = min(o["time"], t["time"])
+    closes: Dict[str, Dict[str, Any]] = {}
+    try:
+        with open(journal_path, "r", encoding="utf-8") as fh:
+            for line in fh:
+                if '"CLOSE"' not in line:
+                    continue
+                try:
+                    r = json.loads(line)
+                    if r.get("event") == "CLOSE":
+                        stamp = datetime.fromisoformat(r.get("broker_exit_time") or r["timestamp"])
+                        if stamp.tzinfo:
+                            stamp = (stamp.astimezone(timezone.utc) + timedelta(hours=5, minutes=30)).replace(tzinfo=None)
+                        closes.setdefault(str(r["order_id"]), dict(r, when=stamp))
+                except (ValueError, KeyError):
+                    continue
+    except OSError:
+        return {}
+    used = set(closes) | {str(r.get("exit_order_id")) for r in closes.values() if r.get("exit_order_id")}
+    truth: Dict[str, Dict[str, Any]] = {}
+    for oid, r in sorted(closes.items(), key=lambda kv: kv[1]["when"]):
+        entry = orders.get(oid)
+        sign = 1 if str(r.get("direction")).upper() == "BUY" else -1
+        qty = int(r.get("quantity") or 0)
+        exit_id = str(r.get("exit_order_id") or "")
+        exit_ = orders.get(exit_id)
+        if exit_ is None:
+            near = [(abs((datetime.fromisoformat(str(o["time"]).replace(" ", "T")[:19]) - r["when"]).total_seconds()), k)
+                    for k, o in orders.items()
+                    if k not in used and o["symbol"] == r.get("symbol") and o["qty"] == qty
+                    and o["side"] == ("SELL" if sign > 0 else "BUY")]
+            near = [x for x in near if x[0] < 86400]
+            if near:
+                exit_id = min(near)[1]
+                exit_ = orders[exit_id]
+        if entry is None or exit_ is None or not qty or entry["qty"] != qty or exit_["qty"] != qty:
+            continue
+        used.add(exit_id)
+        p_in, p_out = entry["value"] / qty, exit_["value"] / qty
+        delivery_sale = "CNC" in (entry["product"], exit_["product"]) and sign > 0
+        charges = entry["charges"] + exit_["charges"] + (DP_CHARGE_INR if delivery_sale else 0.0)
+        gross = (p_out - p_in) * qty * sign
+        truth[oid] = {"symbol": r.get("symbol"), "qty": qty, "entry": round(p_in, 4), "exit": round(p_out, 4),
+                      "exit_order_id": exit_id, "exit_date": str(exit_["time"])[:10], "gross": round(gross, 2),
+                      "charges": round(charges, 2), "net": round(gross - charges, 2),
+                      "journal_pnl": round(float(r.get("pnl") or 0.0), 2)}
+    return truth
+
+
+def load_trade_truth(path: Optional[str] = None) -> Dict[str, Dict[str, Any]]:
+    """Broker truth per order id; {} when it has not been built yet."""
+    try:
+        with open(path or TRUTH_PATH, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_trade_truth(new: Dict[str, Dict[str, Any]], path: str) -> Dict[str, Dict[str, Any]]:
+    merged = {**load_trade_truth(path), **new}
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(merged, fh, indent=0)
+    os.replace(tmp, path)
+    return merged
 
 
 def resolve_symbols(trades: List[Dict[str, Any]], journal_path: str = _JOURNAL) -> List[Dict[str, Any]]:
@@ -180,7 +269,11 @@ def run_daily_reconciliation(broker: Any, today: Optional[date] = None, out_dir:
         if broker is None or not hasattr(broker, "_dhan"):
             return {"status": "NO_BROKER"}
         start = today - timedelta(days=LOOKBACK_DAYS)
-        trades = resolve_symbols(fetch_broker_trades(broker, start - timedelta(days=60), today), journal_path)
+        truth_path = os.path.join(out_dir, os.path.basename(TRUTH_PATH))
+        since = start - timedelta(days=60)
+        if not load_trade_truth(truth_path):
+            since = min(since, LIVE_START)               # first build covers the whole live history
+        trades = resolve_symbols(fetch_broker_trades(broker, since, today), journal_path)
         unresolved = sorted({t["symbol"] for t in trades if t.get("unresolved")})
         trades = [t for t in trades if not t.get("unresolved")]   # earlier buys feed the FIFO
         # Dhan's trade history lags same-day fills, so today is compared on tomorrow's run.
@@ -193,6 +286,12 @@ def run_daily_reconciliation(broker: Any, today: Optional[date] = None, out_dir:
                        "broker_fills": len(trades), "journal_closes": len(journal),
                        "unresolved_symbols": unresolved})
         os.makedirs(out_dir, exist_ok=True)
+        truth = _save_trade_truth(build_trade_truth(trades, journal_path), truth_path)
+        recent = {k: v for k, v in truth.items() if v["exit_date"] >= start.isoformat()}
+        result["trades_matched"] = len(recent)
+        result["true_net"] = round(sum(v["net"] for v in recent.values()), 2)
+        result["trade_gaps"] = [{"order_id": k, "symbol": v["symbol"], "journal": v["journal_pnl"], "true": v["net"]}
+                                for k, v in recent.items() if abs(v["journal_pnl"] - v["net"]) > PNL_TOLERANCE_INR]
         path = os.path.join(out_dir, "daily_summary.jsonl")
         previous = get_latest_summary(out_dir) or {}
         seen = {p.get("order_id") for p in previous.get("phantom_closes", [])}
@@ -202,6 +301,7 @@ def run_daily_reconciliation(broker: Any, today: Optional[date] = None, out_dir:
                 fh.write(json.dumps({k: result[k] for k in
                                      ("date", "window_days", "journal_total", "broker_total", "days_flagged",
                                       "phantom_closes", "broker_fills", "journal_closes",
+                                      "trades_matched", "true_net", "trade_gaps",
                                       "unresolved_symbols")}) + "\n")
         return result
     except Exception as exc:

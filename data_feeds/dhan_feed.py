@@ -668,7 +668,8 @@ class DhanFeed(BaseFeed):
                 self._extra_map.update(_parse_extra_security_map(result))
                 log.info("[DhanFeed] Instrument list loaded — %d extra symbols.", len(self._extra_map))
             except Exception as exc:
-                log.debug("[DhanFeed] Instrument list load skipped: %s", exc)
+                log.warning("[DhanFeed] Instrument list not loaded (%s): names outside the static map will be "
+                            "priced by Yahoo until the next start.", exc)
 
         t = threading.Thread(target=_load, daemon=True, name="DhanInstrumentLoader")
         t.start()
@@ -722,6 +723,33 @@ class DhanFeed(BaseFeed):
             pass
 
 
+
+    # Dhan allows one market-quote request per second per account and answers a faster one with a bare
+    # status=failure. Every second index quote was therefore refused and served by Yahoo instead.
+    _QUOTE_INTERVAL_S = 1.05
+    _quote_lock = threading.Lock()
+    _last_quote_at = 0.0
+
+    def _market_quote(self, method: str, securities: Dict[str, List[int]]) -> Any:
+        """Call a Dhan market-quote endpoint, spaced to its rate limit, with one retry when refused."""
+        resp: Any = None
+        for attempt in range(2):
+            with DhanFeed._quote_lock:
+                wait = self._QUOTE_INTERVAL_S - (time.monotonic() - DhanFeed._last_quote_at)
+                if wait > 0:
+                    time.sleep(wait)
+                try:
+                    resp = getattr(self._dhan, method)(securities=securities)
+                finally:
+                    DhanFeed._last_quote_at = time.monotonic()
+            refused = isinstance(resp, dict) and resp.get("status") == "failure"
+            if not refused or self._classify_dhan_response(resp, None) != "MULTI_SID_REJECTED":
+                break
+        return resp
+
+    def serves(self, symbol: str) -> bool:
+        """True when this feed can quote the symbol (static map or the loaded instrument list)."""
+        return self._lookup(symbol) is not None
 
     def _lookup(self, symbol: str) -> Optional[Dict[str, Any]]:
         """Return Dhan meta dict for a symbol (static map first, then dynamic)."""
@@ -1399,7 +1427,7 @@ class DhanFeed(BaseFeed):
                 " symbol=%s segment=%s security_id=%d total_sids=1",
                 symbol, seg, sid,
             )
-            resp = self._dhan.quote_data(securities=sec_dict)
+            resp = self._market_quote("quote_data", sec_dict)
             # ── [DhanResponseSummary] observe-only telemetry ─────────
             _gq_status   = (resp or {}).get("status", "none") if isinstance(resp, dict) else type(resp).__name__
             _gq_raw_data = (resp or {}).get("data", "") if isinstance(resp, dict) else ""
@@ -1453,6 +1481,15 @@ class DhanFeed(BaseFeed):
             log.debug("[DhanFeed] get_quote(%s) error: %s", symbol, exc)
             return self._yf_quote(symbol) or self._sim_quote(symbol)
 
+    _SMALL_BATCH = 30
+
+    def _batch_fallback(self, symbol: str, batch_size: int) -> Optional[TickerQuote]:
+        """One-by-one fallback for a small batch. For a large one return nothing, so the feed manager
+        fetches all missing names in a single Yahoo batch instead of hundreds of single downloads."""
+        if batch_size > self._SMALL_BATCH:
+            return None
+        return self._yf_quote(symbol) or self._sim_quote(symbol)
+
     def get_multiple_quotes(self, symbols: List[str]) -> Dict[str, TickerQuote]:
         """Fetch OHLC quotes — Patch 2: batch mode (one quote_data call per segment)."""
         if not self._live:
@@ -1497,7 +1534,7 @@ class DhanFeed(BaseFeed):
             )
 
             try:
-                resp = self._dhan.quote_data(securities={seg: sids})
+                resp = self._market_quote("quote_data", {seg: sids})
 
                 _ok = (
                     isinstance(resp, dict)
@@ -1532,7 +1569,7 @@ class DhanFeed(BaseFeed):
                             _seg_failed[seg] = _seg_failed.get(seg, 0) + 1
                             _seg_class = "IDX_I_EMPTY" if seg == "IDX_I" else "EMPTY_SEGMENT"
                             self._segment_health[seg] = _seg_class
-                            _fb = self._yf_quote(sym) or self._sim_quote(sym)
+                            _fb = self._batch_fallback(sym, len(sids))
                             if _fb:
                                 result[sym] = _fb
 
@@ -1541,7 +1578,7 @@ class DhanFeed(BaseFeed):
                         if str(sid) not in returned_sids and sym not in result:
                             _failed += 1
                             _seg_failed[seg] = _seg_failed.get(seg, 0) + 1
-                            _fb = self._yf_quote(sym) or self._sim_quote(sym)
+                            _fb = self._batch_fallback(sym, len(sids))
                             if _fb:
                                 result[sym] = _fb
 
@@ -1573,14 +1610,14 @@ class DhanFeed(BaseFeed):
                             self._trip_circuit()
                     # MULTI_SID_REJECTED: batch endpoint blocked, retry each symbol individually
                     for sym, _ in sym_sid_pairs:
-                        if _ftype == "MULTI_SID_REJECTED":
+                        if _ftype == "MULTI_SID_REJECTED" and len(sids) <= self._SMALL_BATCH:
                             _sq = self.get_quote(sym)
                             if _sq and _sq.ltp > 0:
                                 result[sym] = _sq
                                 _success += 1
                                 _seg_success[seg] = _seg_success.get(seg, 0) + 1
                                 continue
-                        _fb = self._yf_quote(sym) or self._sim_quote(sym)
+                        _fb = self._batch_fallback(sym, len(sids))
                         if _fb:
                             result[sym] = _fb
 
@@ -1589,7 +1626,7 @@ class DhanFeed(BaseFeed):
                 _seg_failed[seg] = _seg_failed.get(seg, 0) + len(sids)
                 log.debug("[DhanFeed] batch quote error segment=%s: %s", seg, _exc)
                 for sym, _ in sym_sid_pairs:
-                    _fb = self._yf_quote(sym) or self._sim_quote(sym)
+                    _fb = self._batch_fallback(sym, len(sids))
                     if _fb:
                         result[sym] = _fb
 
@@ -1627,7 +1664,7 @@ class DhanFeed(BaseFeed):
         try:
             seg = meta["segment"]
             sid = int(meta["security_id"])
-            resp = self._dhan.ticker_data(securities={seg: [sid]})
+            resp = self._market_quote("ticker_data", {seg: [sid]})
             # Patch 3/4: classify before circuit-breaker decision — MULTI_SID_REJECTED is circuit_impact=NO
             if not resp or resp.get("status") == "failure" or not isinstance(resp.get("data"), dict):
                 _ltp_ftype   = self._classify_dhan_response(resp, None)

@@ -24,7 +24,8 @@ def _payload(year, count, weekend=True):
 
 @pytest.fixture
 def isolated(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "NSE_HOLIDAYS", frozenset(config.NSE_HOLIDAYS))
+    # Only the 2026 list, so the tests keep exercising "next year is not covered yet".
+    monkeypatch.setattr(config, "NSE_HOLIDAYS", frozenset(d for d in config.NSE_HOLIDAYS if d.year == 2026))
     return str(tmp_path / "synced.json")
 
 

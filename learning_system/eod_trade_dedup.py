@@ -99,6 +99,20 @@ def filter_unprocessed(trades: List[Any]) -> List[Any]:
         return trades
 
 
+def unmark(order_id: str) -> None:
+    """Forget an order so its corrected outcome can be learned. Never raises.
+
+    CUPID (2026-12-22) was marked processed with P&L 0 after a failed exit; its real loss would
+    otherwise have been skipped as "already learned"."""
+    try:
+        processed = _load_processed_ids()
+        if order_id in processed:
+            processed.discard(order_id)
+            _save_processed_ids(processed)
+    except Exception as exc:
+        log.debug("[EODTradeDedup] unmark failed (non-fatal): %s", exc)
+
+
 def mark_processed(trades: List[Any]) -> None:
     """Record every trade's order_id as fed into EOD learning. Never raises."""
     try:

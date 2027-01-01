@@ -752,7 +752,11 @@ class DataFeedManager:
         # ── Dhan: primary for all Indian symbols ─────────────────────────────
         if self.dhan.is_live and indian:
             from .dhan_feed import DHAN_SECURITY_MAP
-            dhan_candidates = [s for s in indian if _bare(s) in DHAN_SECURITY_MAP]
+            # The static map holds about 90 large caps; the loaded instrument list covers every NSE
+            # equity. Using only the former sent 88% of scan candidates to slow Yahoo downloads.
+            _extra = getattr(self.dhan, "_extra_map", None)
+            _extra = _extra if isinstance(_extra, dict) else {}
+            dhan_candidates = [s for s in indian if _bare(s) in DHAN_SECURITY_MAP or _bare(s) in _extra]
             if dhan_candidates:
                 dhan_result = self.dhan.get_multiple_quotes(dhan_candidates)
                 result.update(dhan_result)

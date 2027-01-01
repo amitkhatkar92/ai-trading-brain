@@ -30,8 +30,8 @@
       "failure_criteria": "No usable signal yet is UNDECIDED (candidate stays in shadow with no live weight); rejected only when the shadow hit rate is clearly below the required rate (exact binomial, 5%).",
       "decision_date": "2026-12-02",
       "decision": "DISCONTINUE",
-      "next_action": "The 5/5 it adjusts is itself measured as worse than the other 15 names (paired t -2.8) and is superseded by selection_engine. Stop registering new candidates; keep code, remove from EOD when the next refactor touches it.",
-      "status": "DISCONTINUE_PENDING_CODE"
+      "next_action": "Stopped in code on 2027-01-01 (research_governance.governor.require_running). The 5/5 it adjusts is itself measured as worse than the other 15 names (paired t -2.8) and is superseded by selection_engine. Stop registering new candidates; keep code, remove from EOD when the next refactor touches it.",
+      "status": "STOPPED"
     },
     {
       "id": "selection_engine",
@@ -39,13 +39,13 @@
       "objective": "Replace the 20/20 and 5/5 research chain with a walk-forward ranked pool and implementable-net scorecard that sizes each side automatically.",
       "baseline": "Random selection from the liquid universe; pool recall 1.52 of 20 by chance.",
       "started": "2026-11-27",
-      "observations": "68 ranked dates; SHORT PROBATION, LONG PAUSED; pool recall last 3 days UP 1.67 / DOWN 1.33 of 20 (random 1.52). 5-minute backtest of the engine's own picks, entry 10:00, exit 14:00, 0.20% cost, 53 seeded SHORT days: gross +0.25%, net +0.05% (t 0.4), market-neutral gross +0.17% (t 1.4); LONG 66 days net -0.36% (t -3.4). So SHORT is break-even at best and LONG loses, matching the allocation.",
+      "observations": "68 ranked dates; SHORT PROBATION, LONG PAUSED; pool recall last 3 days UP 1.67 / DOWN 1.33 of 20 (random 1.52). 5-minute backtest of the engine's own picks, entry 10:00, exit 14:00, 0.20% cost, 53 seeded SHORT days: gross +0.25%, net +0.05% (t 0.4), market-neutral gross +0.17% (t 1.4); LONG 66 days net -0.36% (t -3.4). So SHORT is break-even at best and LONG loses, matching the allocation. Review 2027-01-01 on broker fills and billed charges: 22 live shorts, net -Rs 168 (-Rs 7.6 a trade, t -0.7, 45% wins); simulated scorecard +0.13% a day net over 40 days (t 0.55). LONG simulated -0.85% a day (t -6.3), stays PAUSED.",
       "validation_period": "40 resolved implementable outcomes per side, expected about 2027-01-29.",
       "success_criteria": "Per-side net implementable return > 0 with t >= 2 over 40 outcomes (scorecard moves side to ACTIVE).",
       "failure_criteria": "Net return <= 0 at 40 outcomes keeps or returns the side to PAUSED.",
-      "decision_date": "2026-12-31",
-      "decision": "CONTINUE",
-      "next_action": "Keep SHORT at 2 picks (already inside authorised risk). On 2026-12-31: if live SHORT net is <= 0 over the resolved days, set SHORT to PAUSED and stop the engine; otherwise continue to 40 outcomes. No change to the entry window: 5-minute data shows 10:00 to 14:00 is the best of the windows tested.",
+      "decision_date": "2027-01-29",
+      "decision": "UNDECIDED",
+      "next_action": "The 2026-12-31 rule asked for a pause at live net <= 0; the later evidence policy (2026-12-17) requires 30 live trades and a clearly negative result, and t -0.7 is not. Final review at 30 live shorts or 2027-01-29, whichever is first: PROMOTE needs live net > 0 and simulated t >= 1.7; anything else is DISCONTINUE, no further extension.",
       "status": "ACTIVE_PROBATION"
     },
     {
@@ -75,8 +75,8 @@
       "failure_criteria": "No actionable change after enough evidence.",
       "decision_date": "2026-12-02",
       "decision": "DISCONTINUE",
-      "next_action": "Evidence is sufficient and shows no change is warranted: constants are not the bottleneck (KDA mostly echoes the scanner). Freeze constants; re-run only if KDA is redesigned.",
-      "status": "CLOSED_NO_FINDING"
+      "next_action": "Stopped in code on 2027-01-01 (research_governance.governor.require_running). Evidence is sufficient and shows no change is warranted: constants are not the bottleneck (KDA mostly echoes the scanner). Freeze constants; re-run only if KDA is redesigned.",
+      "status": "STOPPED"
     },
     {
       "id": "debate_weight_refinement",
@@ -90,8 +90,8 @@
       "failure_criteria": "No separation versus the baseline.",
       "decision_date": "2026-12-16",
       "decision": "DISCONTINUE",
-      "next_action": "No voter shows robust separation, so weights are not worth tuning (active deltas are about +0.01) and a Technical-vote gate is not justified. The debate stays as a rubber stamp that rejects almost nothing; it neither helps nor hurts. Re-test the Technical voter once data/debate/vote_log.jsonl holds twice as many decision days.",
-      "status": "DISCONTINUED"
+      "next_action": "Stopped in code on 2027-01-01 (research_governance.governor.require_running). No voter shows robust separation, so weights are not worth tuning (active deltas are about +0.01) and a Technical-vote gate is not justified. The debate stays as a rubber stamp that rejects almost nothing; it neither helps nor hurts. Re-test the Technical voter once data/debate/vote_log.jsonl holds twice as many decision days.",
+      "status": "STOPPED"
     },
     {
       "id": "trade_sliced_refiners",
@@ -103,25 +103,40 @@
       "validation_period": "Unreachable: at about 1 trade a day a 30-sample slice takes months.",
       "success_criteria": "Sample requirement met with significant effect.",
       "failure_criteria": "Not mathematically reachable.",
-      "decision_date": "2026-12-16",
-      "decision": "REDESIGN",
-      "next_action": "Feed these from candidate-level outcomes (thousands per day in the KLP and shadow ledgers) instead of executed trades; stop slicing a tiny trade sample.",
-      "status": "REDESIGN"
+      "decision_date": "2027-01-01",
+      "decision": "DISCONTINUE",
+      "next_action": "Stopped: the registry decision is now enforced in code. Per-slice samples cannot be reached at about one trade a day, and strategy labels no longer decide entries (KDA and the momentum rule do). Static maps and bounds stay in force.",
+      "status": "STOPPED"
     },
     {
-      "id": "four_calibration_modules",
-      "module": "company_growth / corporate_event / institutional_flow / target_expansion calibration engines",
+      "id": "target_and_event_calibration",
+      "module": "target_expansion / corporate_event calibration engines",
       "objective": "Calibrate four feature weights from outcome evidence.",
       "baseline": "Current weights.",
       "started": "2026-09-14",
-      "observations": "0 to 1 samples each after 79 days: the triggering condition is rare.",
+      "observations": "0 usable samples each by the registered deadline of 2026-12-31 (bar: 10).",
       "validation_period": "None can be met at this rate.",
       "success_criteria": "10 samples and a significant effect.",
       "failure_criteria": "Fewer than 10 samples by the decision date.",
       "decision_date": "2026-12-31",
+      "decision": "DISCONTINUE",
+      "next_action": "Failure rule met: calibration stopped in code; both features stay as log fields.",
+      "status": "STOPPED"
+    },
+    {
+      "id": "growth_and_flow_calibration",
+      "module": "company_growth / institutional_flow calibration engines",
+      "objective": "Calibrate four feature weights from outcome evidence.",
+      "baseline": "Current weights.",
+      "started": "2026-09-14",
+      "observations": "By 2026-12-31: company growth 29 samples, rank correlation with R -0.14; institutional flow 10 samples, +0.27. Neither is distinguishable from zero.",
+      "validation_period": "40 samples each, or the decision date.",
+      "success_criteria": "Rank correlation with R > 0 with t >= 1.7 at 40 samples.",
+      "failure_criteria": "Anything else at the decision date: discontinue, no extension.",
+      "decision_date": "2027-03-31",
       "decision": "CONTINUE_BRIEFLY",
-      "next_action": "Keep logging until 2026-12-31; any module with fewer than 10 samples then is discontinued (feature kept as a log field only).",
-      "status": "WAITING"
+      "next_action": "Read the two evidence logs at the decision date.",
+      "status": "COLLECTING"
     },
     {
       "id": "capital_reserve_readiness",
@@ -135,8 +150,8 @@
       "failure_criteria": "Rate below 40% with a sufficient sample.",
       "decision_date": "2026-12-02",
       "decision": "DISCONTINUE",
-      "next_action": "Answer is no on current evidence. Capacity is handled by freeing slots, not by a reserve.",
-      "status": "CLOSED_NO_FINDING"
+      "next_action": "Stopped in code on 2027-01-01 (research_governance.governor.require_running). Answer is no on current evidence. Capacity is handled by freeing slots, not by a reserve.",
+      "status": "STOPPED"
     },
     {
       "id": "v3_mover_discovery_buy_feed",
@@ -189,7 +204,7 @@
       "objective": "Forward-test the 250-day momentum effect found on daily bars (top quintile of a point-in-time top-500 liquid universe, 20-session hold).",
       "baseline": "Equal-weight mean of the same universe (excess = 0).",
       "started": "2026-12-02",
-      "observations": "Historical (not forward): +1.58% excess per 20 sessions, non-overlapping t 2.7 (n=13), positive in both halves, robust to universe size; weak in falling markets (+0.17%). One 14-month window, survivorship of delisted names not removable.",
+      "observations": "Historical (not forward): +1.58% excess per 20 sessions, non-overlapping t 2.7 (n=13), positive in both halves, robust to universe size; weak in falling markets (+0.17%). One 14-month window, survivorship of delisted names not removable. Ledger on 2027-01-01: 23 resolved formations (2026-10-28 to 2026-12-01, all before the forward window opened), mean excess +3.24%, 20 of 23 positive.",
       "validation_period": "60 resolved forward formation dates (about 81 sessions, to early April 2027).",
       "success_criteria": "Mean excess >= 0.8% per 20 sessions, sqrt(20)-adjusted t >= 2, and at least 2 of the last 3 months positive.",
       "failure_criteria": "Mean excess <= 0 at 60 resolved dates; otherwise one extension of 30 dates.",
@@ -324,13 +339,13 @@
       "objective": "Find out whether KDA-approved BUYs earn more per round trip when held 20 sessions than at the live 5-session carry, since a round trip costs about 0.35% and the edge appears at 20 sessions.",
       "baseline": "The same BUYs scored at 5 sessions (what the live carry lane roughly earns before exits).",
       "started": "2026-12-17",
-      "observations": "KDA ledger Aug-Dec (about 6,300 unique BUY entries, 75 days): BUY beat the universe by +0.32% over 5 sessions (day-t 2.3) and +1.01% over 20 (day-t 3.2), gross. Exit-policy replays on those entries were mixed (entry-weighted favoured a 20-day no-stop hold by about 1.5% net; day-weighted pairing flipped sign), so the result is UNDECIDED, not a reason to change the live lane.",
+      "observations": "KDA ledger Aug-Dec (about 6,300 unique BUY entries, 75 days): BUY beat the universe by +0.32% over 5 sessions (day-t 2.3) and +1.01% over 20 (day-t 3.2), gross. Exit-policy replays on those entries were mixed (entry-weighted favoured a 20-day no-stop hold by about 1.5% net; day-weighted pairing flipped sign), so the result is UNDECIDED, not a reason to change the live lane. Re-test 2027-01-01 (7,191 unique KDA BUYs, 82 days, next-open entry, net of 0.49% measured cost): all BUYs -0.59% at 5 sessions, -0.52% at 10, -0.23% at 20; BUYs in the top momentum fifth -0.12% / +0.55% / +1.80%. Two-year panel, top momentum fifth: -0.13% at 5, +0.49% at 10, +1.63% at 20. The 20-session figures on the KDA ledger cover only about three independent periods.",
       "validation_period": "Shadow bench kda_buys_all at 5 and 20 sessions, daily; about 6 weeks for 20-session outcomes to accumulate.",
       "success_criteria": "20-session mean excess minus 0.35% cost clearly above the 5-session figure (day-t >= 1.7 over >= 30 dates): propose a longer carry with a wide disaster stop for KDA BUYs to the owner.",
       "failure_criteria": "20-session excess clearly not above the 5-session one: keep the 5-session carry.",
       "decision_date": "2027-01-29",
       "decision": "UNDECIDED",
-      "next_action": "Compare kda_buys_all@5d and @20d in the [EvidenceStatus] line. Changing the live carry horizon needs owner approval.",
+      "next_action": "Evidence favours a 20-session hold for momentum-qualified carries. It changes how long capital is committed, so it waits for the owner's approval; until then the 5-session carry stays.",
       "status": "SHADOW"
     },
     {
@@ -347,6 +362,21 @@
       "decision": "UNDECIDED",
       "next_action": "Read the [EvidenceStatus] kda_v2 line. Not built because the data shows no benefit: a veto on KDA's own non-positive expected move (those BUYs did as well as the rest) and a directional stability fix (would invalidate the running KDA-CRE shadow test of the stability constant).",
       "status": "LIVE_SCORED"
+    },
+    {
+      "id": "carry_momentum_gate",
+      "module": "opportunity_engine/score_v2.py split_by_momentum",
+      "objective": "Stop paying costs on carry-lane BUYs that have no expected return: only the top fifth by 12-1 month momentum trades.",
+      "baseline": "The BUYs the rule removes, scored on the shadow bench as low_momentum_buys.",
+      "started": "2027-01-01",
+      "observations": "Two years, point-in-time top-300 liquid names, next-open entry, 5-session hold, net of measured costs: the lower four fifths -0.52% a trade (t -1.9, clearly bad under the evidence policy), the top fifth -0.13% (t -0.4); paired gap +0.39% (t 1.8). Same sign on 6,302 real KDA BUYs (gap +0.53%, t 0.9) and in 4 of 5 months. Permuted-momentum control for the book study: best-of-16 t 2.4 at the 95th percentile against 2.9 to 3.5 observed.",
+      "validation_period": "30 dates of low_momentum_buys at 5 sessions.",
+      "success_criteria": "Mean 5-session excess of the removed BUYs stays below the 0.49% cost.",
+      "failure_criteria": "Removed BUYs beat the universe by more than 0.49% with day-t >= 1.7: set CARRY_MIN_MOMENTUM_PCT=0.",
+      "decision_date": "2027-02-26",
+      "decision": "CONTINUE",
+      "next_action": "Read low_momentum_buys@5d and @20d in the shadow bench. Rollback: CARRY_MIN_MOMENTUM_PCT=0.",
+      "status": "LIVE"
     }
   ]
 }

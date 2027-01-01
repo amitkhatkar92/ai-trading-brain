@@ -130,6 +130,18 @@ class DhanFnOSecurityMap:
                 self._load()
             return self._equity_tick_sizes.get(symbol.upper())
 
+    KEEP_DAILY_FILES = 3
+
+    def _prune_cache(self) -> None:
+        """Keep the newest daily masters only: at 28 MB a day they had reached 2 GB of data/."""
+        try:
+            names = sorted(f for f in os.listdir(_CACHE_DIR)
+                           if f.startswith(_CACHE_PREFIX) and f.endswith(".csv"))
+            for name in names[:-self.KEEP_DAILY_FILES]:
+                os.remove(os.path.join(_CACHE_DIR, name))
+        except OSError as exc:
+            log.debug("[DhanFnOSecurityMap] cache prune skipped: %s", exc)
+
     # ── Internal ───────────────────────────────────────────────────────
 
     def _load(self) -> None:
@@ -151,6 +163,7 @@ class DhanFnOSecurityMap:
 
         # 2. Attempt fresh download via dhanhq SDK
         if self._download_to(cache_path):
+            self._prune_cache()
             rows = self._read_csv(cache_path)
             if rows:
                 self._build_index(rows)

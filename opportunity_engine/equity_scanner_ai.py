@@ -577,6 +577,36 @@ def _background_price_refresh(symbols: List[str]) -> None:
         _PRICE_REFRESH_RUNNING.clear()
 
 
+def _local_daily_closes(symbols: List[str], bars: int = 30) -> Dict[str, List[float]]:
+    """Completed daily closes (oldest first) from ohlcv_daily; symbols without recent bars are omitted."""
+    out: Dict[str, List[float]] = {}
+    try:
+        from datetime import date as _d, timedelta as _td
+        from oios.db.connection import get_connection
+        today = _d.today()
+        conn = get_connection()
+        try:
+            for start in range(0, len(symbols), 500):
+                part = [f"{s}.NS" for s in symbols[start:start + 500]]
+                rows = conn.execute(
+                    "SELECT symbol, trade_date, close FROM ohlcv_daily WHERE trade_date >= ? AND trade_date < ? "
+                    f"AND symbol IN ({','.join('?' * len(part))}) ORDER BY trade_date",
+                    [(today - _td(days=bars * 2)).isoformat(), today.isoformat(), *part]).fetchall()
+                last: Dict[str, str] = {}
+                for sym, day, close in rows:
+                    if close and close > 0:
+                        out.setdefault(sym[:-3], []).append(float(close))
+                        last[sym[:-3]] = day
+                for sym, day in last.items():
+                    if (today - _d.fromisoformat(day)).days > 6:      # suspended or no longer refreshed
+                        out.pop(sym, None)
+        finally:
+            conn.close()
+    except Exception as exc:
+        log.debug("[EquityScannerAI] local closes unavailable: %s", exc)
+    return out
+
+
 # ── Fix 4: Background RSI refresh ──────────────────────────────────────────────
 def _background_rsi_refresh(symbols: List[str]) -> None:
     """
@@ -586,18 +616,27 @@ def _background_rsi_refresh(symbols: List[str]) -> None:
     """
     global _RSI_CACHE, _RSI_CACHE_TS
     try:
-        from data_feeds.data_feed_manager import get_feed_manager as _gfm_rsi
-        _feed_rsi = _gfm_rsi()
         fresh: Dict[str, float] = {}
+        # Daily closes come from the local store; one download per symbol every five minutes used to
+        # hold the single CPU for most of a scan. Today's point is the live price, as it was before.
+        history = _local_daily_closes(symbols)
+        with _PRICE_CACHE_LOCK:
+            live = dict(_PRICE_CACHE) if (time.monotonic() - _PRICE_CACHE_TS) < _PRICE_MAX_AGE_S else {}
+        _feed_rsi = None
         for sym in symbols:
             try:
-                bars = _feed_rsi.get_history(f"{sym}.NS", days=22, interval="1d")
-                if bars and len(bars) >= 15:
+                closes = history.get(sym) or []
+                if closes and live.get(sym):
+                    closes = closes + [float(live[sym])]
+                if len(closes) < 15:
+                    if _feed_rsi is None:
+                        from data_feeds.data_feed_manager import get_feed_manager as _gfm_rsi
+                        _feed_rsi = _gfm_rsi()
                     closes = [
-                        float(b.close) for b in bars
-                        if hasattr(b, 'close') and b.close and b.close > 0
-                        and isinstance(b.close, (int, float))
+                        float(b.close) for b in (_feed_rsi.get_history(f"{sym}.NS", days=22, interval="1d") or [])
+                        if isinstance(getattr(b, "close", None), (int, float)) and b.close > 0
                     ]
+                if len(closes) >= 15:
                     rsi_val = _compute_rsi_list(closes[-20:])
                     # ── Patch 4: RSI cache sanity validation ────────────────────
                     if rsi_val is not None and not (0.0 <= rsi_val <= 100.0):
@@ -671,6 +710,7 @@ def _fetch_live_prices(symbols: List[str]) -> Dict[str, float]:
 _PREPARED_PRICE_SYMBOLS: set = set()           # symbols of the current prepared pool
 _SCAN_PRICE_REFRESH_TIMEOUT_S: float = 30.0    # bounded wait; falls back to the cache
 _PRICE_MAX_AGE_S: float = 300.0                # older than this is not a "live" price
+_SCAN_FETCH_WORKER: Optional[_threading.Thread] = None   # the fetch in flight, shared by one scan's calls
 
 
 def _price_universe(symbols: List[str]) -> List[str]:
@@ -705,26 +745,38 @@ def _refresh_prices_for_scan(symbols: List[str]) -> bool:
         result: Dict[str, float] = {}
 
         def _fetch() -> None:
+            # Publishes the prices itself: a fetch that finishes after the wait used to be thrown
+            # away and repeated in full by the next call of the same scan.
+            global _PRICE_CACHE, _PRICE_CACHE_TS
             try:
-                result.update(_do_fetch_prices(universe))
+                prices = _do_fetch_prices(universe)
+                if prices:
+                    with _PRICE_CACHE_LOCK:
+                        _PRICE_CACHE = dict(prices)
+                        _PRICE_CACHE_TS = time.monotonic()
+                    _PRICE_CACHE_READY.set()
+                result.update(prices)
             except Exception as exc:
                 log.warning("[ScanPriceRefresh] fetch error: %s", exc)
 
         t0 = time.monotonic()
-        worker = _threading.Thread(target=_fetch, daemon=True, name="ScanPriceRefresh")
-        worker.start()
+        global _SCAN_FETCH_WORKER
+        worker = _SCAN_FETCH_WORKER
+        joined = worker is not None and worker.is_alive()
+        if not joined:
+            worker = _threading.Thread(target=_fetch, daemon=True, name="ScanPriceRefresh")
+            _SCAN_FETCH_WORKER = worker
+            worker.start()
         worker.join(_SCAN_PRICE_REFRESH_TIMEOUT_S)
         elapsed = time.monotonic() - t0
+        if joined and not worker.is_alive():
+            return _prices_are_fresh()
         if worker.is_alive() or not result:
             log.warning(
                 "[ScanPriceRefresh] requested=%d fetched=0 elapsed=%.1fs timed_out=%s "
                 "— keeping cached prices.", len(universe), elapsed, worker.is_alive(),
             )
             return False
-        with _PRICE_CACHE_LOCK:
-            _PRICE_CACHE = dict(result)
-            _PRICE_CACHE_TS = time.monotonic()
-        _PRICE_CACHE_READY.set()
         log.info("[ScanPriceRefresh] requested=%d fetched=%d elapsed=%.1fs",
                  len(universe), len(result), elapsed)
         return True
@@ -787,6 +839,8 @@ _INVALIDATED_THIS_CYCLE: Dict[str, str] = {}
 # ── S/R level refresh guard — prevents repeated yfinance calls within same day ──
 # Set to today's ISO date after a successful validate_and_refresh_sr_levels() run.
 _sr_last_refresh_date: str = ""
+# None: never refreshed in this process; True: entries carry today's indicators; False: no bars available
+_STATIC_CONTEXT_OK: Optional[bool] = None
 
 # ── Fix 6: Symbol→sector lookup (from nifty500_universe.json) ────────────────
 # Built once at import time so exploration candidates from _live_watchlist()
@@ -1130,7 +1184,8 @@ def _prepared_watchlist() -> List[Dict[str, Any]]:
             _RSI_REFRESH_RUNNING.set()
             _threading.Thread(
                 target=_background_rsi_refresh,
-                args=([r["symbol"] for r in rows],),
+                args=(list(dict.fromkeys([r["symbol"] for r in rows]
+                                         + [s["symbol"].strip() for s in _BASE_WATCHLIST])),),
                 daemon=True,
                 name="RSIRefresh",
             ).start()
@@ -1496,6 +1551,10 @@ def _live_watchlist(extended: bool = False) -> List[Dict[str, Any]]:
     global _PRICE_CACHE, _PRICE_CACHE_TS
 
     source = _BASE_WATCHLIST + (_EXTENDED_WATCHLIST if extended else [])
+    if _STATIC_CONTEXT_OK is not None:
+        source = [s for s in source if _STATIC_CONTEXT_OK and s.get("context_date")]
+        if not source:
+            return []
     all_symbols = [s["symbol"] for s in source]
     if _scan_price_refresh_enabled():
         _refresh_prices_for_scan(all_symbols)
@@ -1549,6 +1608,9 @@ def _live_watchlist(extended: bool = False) -> List[Dict[str, Any]]:
                     return []
 
     rng = random.Random(int(datetime.now().timestamp()) // 60)
+    from opportunity_engine.score_v2 import universe_percentile
+    with _RSI_CACHE_LOCK:
+        rsi_now = dict(_RSI_CACHE)
     rows = []
     for s in source:
         real_ltp = live_prices.get(s["symbol"].strip(), 0.0)
@@ -1560,8 +1622,8 @@ def _live_watchlist(extended: bool = False) -> List[Dict[str, Any]]:
             live_ltp = round(s["base_ltp"] * (1 + noise), 2)
             price_source = "SIMULATED"
 
-        vol_jitter = round(s["volume_ratio"] + rng.uniform(-0.2, 0.2), 2)
-        rsi_jitter = round(s["rsi"]          + rng.uniform(-2,   2),   1)
+        # No random noise: these values decide which setup fires and whether it is a buy.
+        live_rsi = rsi_now.get(s["symbol"].strip(), s["rsi"])
         rows.append({
             # Strip trailing spaces: watchlist entries are column-aligned with
             # padding (e.g. "ITC         "). Without stripping these propagate
@@ -1573,9 +1635,10 @@ def _live_watchlist(extended: bool = False) -> List[Dict[str, Any]]:
             "price_is_live": price_source == "LIVE",
             "resistance":   s["resistance"],
             "support":      s["support"],
-            "volume_ratio": max(0.1, vol_jitter),
-            "rsi":          max(0, min(100, rsi_jitter)),
+            "volume_ratio": max(0.1, s["volume_ratio"]),
+            "rsi":          max(0, min(100, live_rsi)),
             "adv_crore":    s.get("adv_crore", 0.0),
+            "mom_pct":      universe_percentile(s.get("mom_12_1")),
         })
     return rows
 
@@ -2764,168 +2827,51 @@ class EquityScannerAI:
 # ── Fix 2: Pre-market S/R Level Validator ──────────────────────────────────
 def validate_and_refresh_sr_levels() -> dict:
     """
-    Validate all watchlist S/R levels against current LTPs and auto-repair
-    any broken entries (resistance < LTP or support > LTP).
+    Recompute price, support/resistance, RSI, volume ratio and traded value of every static
+    watchlist entry from the stored daily bars, in memory, once per calendar day.
 
-    Returns dict: {repaired: int, total: int, broken_symbols: list, error: str|None}
-    Called by orchestrator._premarket_init() at 08:00 and at the start of each
-    run_full_cycle() — the same-day guard (_sr_last_refresh_date) makes it a
-    no-op after the first successful run each calendar day.
+    The entries carried the numbers they were written with plus random noise: on 2027-01-01 the
+    hard-coded RSI had a correlation of 0.05 with the real one, 26 of 38 prices lay outside their
+    "support/resistance" range, and 49 of 90 scanner-driven live trades were on these names. The
+    earlier repair downloaded each symbol, failed on every one (numpy rounding) and only rewrote the
+    source file, which a running process never re-reads.
+
+    An entry without current bars, or that fails the scanner's own quality gates, is not scanned.
+    Returns {repaired, total, broken_symbols, error, refreshed}; broken_symbols are the entries excluded.
     """
-    global _sr_last_refresh_date
-    import yfinance as _yf
-    import re as _re
-    from datetime import date as _date, datetime as _datetime
-    from pathlib import Path as _Path
+    global _sr_last_refresh_date, _STATIC_CONTEXT_OK
+    from datetime import date as _date
 
-    _today_str = _date.today().isoformat()
-    if _sr_last_refresh_date == _today_str:
-        log.debug("[SR_Validator] Already refreshed today (%s) — skipped.", _today_str)
-        return {"repaired": 0, "total": len(_BASE_WATCHLIST + _EXTENDED_WATCHLIST),
-                "broken_symbols": [], "error": None, "skipped": True}
-
-    _scanner_path = _Path(__file__)
-    _log_prefix   = "[SR_Validator]"
-
+    entries = _BASE_WATCHLIST + _EXTENDED_WATCHLIST
+    out = {"repaired": 0, "total": len(entries), "broken_symbols": [], "error": None, "refreshed": 0}
+    today = _date.today().isoformat()
+    if _sr_last_refresh_date == today:
+        return {**out, "skipped": True}
     try:
-        all_entries = _BASE_WATCHLIST + _EXTENDED_WATCHLIST
-        symbols_ns  = [e["symbol"].strip() + ".NS" for e in all_entries]
-
-        # Batch LTP fetch (single yfinance call)
-        log.info("%s Fetching LTPs for %d watchlist symbols…", _log_prefix, len(all_entries))
-        _data = _yf.download(
-            " ".join(symbols_ns),
-            period="2d", interval="1d",
-            auto_adjust=True, progress=False, timeout=15,
-        )
-        if _data.empty:
-            return {"repaired": 0, "total": len(all_entries), "broken_symbols": [], "error": "yfinance returned empty"}
-
-        # Extract last close per symbol
-        _ltps: dict = {}
-        try:
-            import pandas as _pd
-            if isinstance(_data.columns, _pd.MultiIndex):
-                _close = _data["Close"]
-                for ns_sym in symbols_ns:
-                    if ns_sym in _close.columns:
-                        _v = _close[ns_sym].dropna()
-                        if not _v.empty:
-                            _ltps[ns_sym.replace(".NS", "")] = float(_v.iloc[-1])
-            else:
-                _close = _data["Close"]
-                _v = _close.dropna()
-                if not _v.empty:
-                    sym = symbols_ns[0].replace(".NS", "")
-                    _ltps[sym] = float(_v.iloc[-1])
-        except Exception as _pe:
-            log.warning("%s LTP parse error: %s", _log_prefix, _pe)
-
-        if not _ltps:
-            return {"repaired": 0, "total": len(all_entries), "broken_symbols": [], "error": "no LTPs parsed"}
-
-        # Detect broken entries
-        _broken: list = []
-        for entry in all_entries:
-            sym   = entry["symbol"].strip()
-            ltp   = _ltps.get(sym)
-            if ltp is None:
-                continue
-            res = entry["resistance"]
-            sup = entry["support"]
-            if res <= ltp or sup >= ltp:
-                _broken.append((sym, ltp, res, sup))
-
-        if not _broken:
-            log.info("%s All %d S/R levels valid — no repair needed.", _log_prefix, len(all_entries))
-            _sr_last_refresh_date = _today_str  # mark as done even when no repair needed
-            return {"repaired": 0, "total": len(all_entries), "broken_symbols": [], "error": None}
-
-        log.warning(
-            "%s Found %d broken S/R entries: %s — rebuilding with ATR(14)…",
-            _log_prefix, len(_broken), [b[0] for b in _broken],
-        )
-
-        # Rebuild ATR-anchored levels for broken symbols
-        _new_levels: dict = {}  # symbol -> (resistance, support)
-        for sym, ltp, _old_res, _old_sup in _broken:
-            try:
-                _hist = _yf.download(
-                    sym + ".NS", period="30d", interval="1d",
-                    auto_adjust=True, progress=False, timeout=12,
-                )
-                if _hist.empty or len(_hist) < 10:
-                    log.warning("%s %s: insufficient history — skipping", _log_prefix, sym)
-                    continue
-                _hi  = _hist["High"].values
-                _lo  = _hist["Low"].values
-                _cl  = _hist["Close"].values
-                _tr  = [max(_hi[i] - _lo[i],
-                            abs(_hi[i] - _cl[i-1]),
-                            abs(_lo[i] - _cl[i-1]))
-                        for i in range(1, len(_cl))]
-                _atr = sum(_tr[-14:]) / min(14, len(_tr))
-                _new_res = round(ltp + 2.0 * _atr, 2)
-                _new_sup = round(ltp - 2.0 * _atr, 2)
-                _new_levels[sym] = (_new_res, _new_sup, round(ltp, 2))
-                log.info(
-                    "%s %s: LTP=%.2f ATR=%.2f → res=%.2f sup=%.2f",
-                    _log_prefix, sym, ltp, _atr, _new_res, _new_sup,
-                )
-            except Exception as _exc:
-                log.warning("%s %s rebuild failed: %s", _log_prefix, sym, _exc)
-
-        if not _new_levels:
-            return {
-                "repaired": 0, "total": len(all_entries),
-                "broken_symbols": [b[0] for b in _broken],
-                "error": "all rebuilds failed",
-            }
-
-        # Patch the source file — replace individual lines matching each symbol
-        _src = _scanner_path.read_text(encoding="utf-8")
-        _repaired = 0
-        for sym, (new_res, new_sup, new_ltp) in _new_levels.items():
-            # Match lines like:  {"symbol": "RELIANCE    ", "base_ltp":..., "resistance":..., "support":...,...}
-            _pattern = (
-                r'(\{"symbol":\s*"' + _re.escape(sym) + r'\s*"'
-                r',\s*"base_ltp":\s*)[\d.]+(\s*,\s*"resistance":\s*)[\d.]+'
-                r'(\s*,\s*"support":\s*)[\d.]+'
-            )
-            _repl = (
-                r'\g<1>' + f'{new_ltp:.2f}' +
-                r'\g<2>' + f'{new_res:.2f}' +
-                r'\g<3>' + f'{new_sup:.2f}'
-            )
-            _new_src, _count = _re.subn(_pattern, _repl, _src)
-            if _count:
-                _src  = _new_src
-                _repaired += 1
-            else:
-                log.warning("%s Could not patch %s in source — regex miss", _log_prefix, sym)
-
-        # Update last_level_update date
-        _today = _date.today().isoformat()
-        _src = _re.sub(
-            r'last_level_update=\d{4}-\d{2}-\d{2}',
-            f'last_level_update={_today}',
-            _src,
-        )
-
-        _scanner_path.write_text(_src, encoding="utf-8")
-        _sr_last_refresh_date = _today_str  # mark as done for today
-        log.info(
-            "%s Repair complete: %d/%d symbols patched. last_level_update=%s",
-            _log_prefix, _repaired, len(_broken), _today,
-        )
-        return {
-            "repaired": _repaired,
-            "total": len(all_entries),
-            "broken_symbols": [b[0] for b in _broken],
-            "error": None,
-        }
-
-    except Exception as _exc:
-        log.exception("%s Unexpected error: %s", _log_prefix, _exc)
-        return {"repaired": 0, "total": 0, "broken_symbols": [], "error": str(_exc)}
-
+        from opportunity_engine.market_scanner import _load_local_ohlcv_batch, _process_symbol_from_local
+        symbols = [e["symbol"].strip() for e in entries]
+        history = _load_local_ohlcv_batch(symbols)
+        contexts = {sym: _process_symbol_from_local(sym, rec) for sym, rec in history.items()}
+        contexts = {sym: ctx for sym, ctx in contexts.items() if ctx}
+        if not contexts:
+            _STATIC_CONTEXT_OK = False
+            log.error("[SR_Validator] No current daily bars for the static watchlist: it is not scanned until "
+                      "the price store is refreshed (the prepared universe is unaffected).")
+            return {**out, "error": "no current daily bars"}
+        for entry in entries:
+            ctx = contexts.get(entry["symbol"].strip())
+            entry["context_date"] = today if ctx else ""
+            if ctx:
+                for key in ("base_ltp", "resistance", "support", "volume_ratio", "rsi", "adv_crore"):
+                    entry[key] = ctx[key]
+                entry["mom_12_1"] = ctx.get("mom_12_1")
+        out["refreshed"] = len(contexts)
+        out["broken_symbols"] = [sym for sym in symbols if sym not in contexts]
+        _STATIC_CONTEXT_OK = True
+        _sr_last_refresh_date = today
+        log.info("[SR_Validator] Static watchlist recomputed from daily bars: %d/%d; not scanned today: %s",
+                 len(contexts), len(entries), out["broken_symbols"])
+        return out
+    except Exception as exc:
+        log.exception("[SR_Validator] Unexpected error: %s", exc)
+        return {**out, "error": str(exc)}

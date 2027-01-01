@@ -66,8 +66,11 @@ def load_synced(path: str = SYNC_FILE) -> dict[int, list[dt.date]]:
 
 
 def needs_sync(today: dt.date, covered_years: set[int]) -> bool:
-    """Next year's list is wanted from October on, until it is covered."""
-    return today.month >= 10 and (today.year + 1) not in covered_years
+    """Wanted while the current year is uncovered, and from October on for the next year.
+
+    NSE published 2027 on 22-Dec-2026; testing only "October on" meant that a year still missing on
+    1 January was never fetched again."""
+    return today.year not in covered_years or (today.month >= 10 and (today.year + 1) not in covered_years)
 
 
 def sync_nse_holidays(today: Optional[dt.date] = None, payload: Optional[dict] = None,

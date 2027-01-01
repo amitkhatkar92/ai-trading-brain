@@ -33,6 +33,23 @@ def load_registry(path: Optional[str] = None) -> List[Dict]:
         return list(json.load(f).get("experiments", []))
 
 
+class ExperimentStopped(RuntimeError):
+    """The registry has discontinued this experiment."""
+
+
+def require_running(experiment_id: str, registry_path: Optional[str] = None) -> None:
+    """Raise ExperimentStopped when the registry says DISCONTINUE.
+
+    Makes the registry's decision binding: discontinued experiments used to keep running every evening
+    because nothing read the decision. Unknown ids and an unreadable registry never stop anything."""
+    try:
+        record = next((e for e in load_registry(registry_path) if e.get("id") == experiment_id), None)
+    except (OSError, ValueError):
+        return
+    if record and record.get("decision") == "DISCONTINUE":
+        raise ExperimentStopped(f"{experiment_id} discontinued on {record.get('decision_date')}")
+
+
 def validate(experiments: List[Dict]) -> List[str]:
     """Return a list of problems (empty when every record is complete)."""
     problems, seen = [], set()

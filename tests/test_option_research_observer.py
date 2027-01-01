@@ -9,6 +9,19 @@ import pytest
 from knowledge_system import option_research_observer as research
 
 
+@pytest.fixture(autouse=True)
+def _exchange_open(request, monkeypatch):
+    if "market_hours" not in request.node.name:
+        monkeypatch.setattr(research.OptionResearchObserver, "_market_open", staticmethod(lambda now=None: True))
+
+
+def test_refresh_runs_in_market_hours_only(tmp_path):
+    from datetime import datetime
+    is_open = research.OptionResearchObserver._market_open
+    assert is_open(datetime(2027, 1, 4, 11, 0)) and not is_open(datetime(2027, 1, 4, 3, 0))
+    assert not is_open(datetime(2027, 1, 26, 11, 0)) and not is_open(datetime(2027, 1, 3, 11, 0))
+
+
 @pytest.fixture
 def observer(tmp_path, monkeypatch):
     observer = research.OptionResearchObserver(tmp_path / "research.json")

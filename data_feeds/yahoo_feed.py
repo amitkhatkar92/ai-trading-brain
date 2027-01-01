@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import math
 import random
+import time
 import concurrent.futures
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
@@ -31,6 +32,7 @@ from utils.safe_scalar import safe_scalar
 
 # Maximum seconds to wait for a single-symbol individual retry before giving up
 _INDIVIDUAL_RETRY_TIMEOUT: float = 6.0
+_FAILED_RETRY_PAUSE_S: float = 900.0    # a symbol whose own retry failed is still asked for in every batch
 
 log = get_logger(__name__)
 
@@ -82,6 +84,8 @@ class YahooFeed(BaseFeed):
     Falls back to realistic synthetic simulation if yfinance is unavailable
     or the market is closed, so the rest of the system always gets valid data.
     """
+
+    _retry_after: Dict[str, float] = {}      # symbol -> monotonic time of the next individual retry
 
     def __init__(self) -> None:
         self._yf = None
@@ -212,6 +216,13 @@ class YahooFeed(BaseFeed):
             # the partial results — _do_monitor handles missing symbols gracefully
             # by keeping the last LTPGuard-validated portfolio price.
             failed = [s for s in symbols if s not in results]
+            # A symbol that also failed its own retry is left alone for a while. Yahoo stopped serving the
+            # commodity futures on 2026-12-30 and each was re-downloaded every three minutes, day and night.
+            _now = time.monotonic()
+            if failed and len(failed) < len(symbols):
+                failed = [s for s in failed if YahooFeed._retry_after.get(s, 0.0) <= _now]
+                for s in failed:
+                    YahooFeed._retry_after[s] = _now + _FAILED_RETRY_PAUSE_S
             if failed:
                 if len(failed) == len(symbols):
                     log.warning(
@@ -236,6 +247,7 @@ class YahooFeed(BaseFeed):
                                 q = fut.result(timeout=0)
                                 if q and not getattr(q, 'feed_degraded', False):
                                     results[sym] = q
+                                    YahooFeed._retry_after.pop(sym, None)
                                 else:
                                     # No result or degraded — exclude from results.
                                     # MarketDataRouter will serve cached LTP or mark degraded.

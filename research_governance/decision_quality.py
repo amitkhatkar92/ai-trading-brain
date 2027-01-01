@@ -68,6 +68,8 @@ def load_decisions(path: str = JOURNAL) -> List[Dict[str, Any]]:
                     closes.setdefault(oid, r)
     except OSError:
         return []
+    from analysis.broker_pnl_reconciliation import load_trade_truth
+    truth = load_trade_truth()
     out = []
     for oid, c in closes.items():
         o = opens.get(oid, {})
@@ -81,6 +83,8 @@ def load_decisions(path: str = JOURNAL) -> List[Dict[str, Any]]:
             stop = float(o.get("initial_stop_loss") or c.get("initial_stop_loss") or o.get("stop_loss") or 0)
         except (TypeError, ValueError):
             continue
+        if oid in truth:                       # the broker's own average fills
+            entry, exit_ = truth[oid]["entry"], truth[oid]["exit"]
         if entry <= 0 or exit_ <= 0:
             continue
         direction = str(c.get("direction") or o.get("direction") or "BUY").upper()

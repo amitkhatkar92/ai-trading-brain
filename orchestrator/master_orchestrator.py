@@ -1513,6 +1513,25 @@ class MasterOrchestrator:
                 except Exception as _sb_exc:
                     log.debug("[ShadowBench] routing skipped: %s", _sb_exc)
 
+                # Carry-lane BUYs outside the top momentum fifth lose after costs (config.CARRY_MIN_MOMENTUM_PCT);
+                # they are logged and scored on the shadow bench instead of traded.
+                try:
+                    from config import CARRY_MIN_MOMENTUM_PCT as _min_mom
+                    from opportunity_engine import score_v2 as _sv2
+                    from shadow_bench.bench import log_shadow as _sb_log2
+                    _kept, _low = _sv2.split_by_momentum(enriched_signals, _min_mom)
+                    for _s in _low:
+                        _sb_log2(_sv2.SHADOW_COMPONENT, _s.symbol, "BUY", getattr(_s, "entry_price", 0),
+                                 meta={"mom_pct": getattr(_s, "momentum_pct", None),
+                                       "strategy": getattr(_s, "strategy_name", ""),
+                                       "confidence": getattr(_s, "confidence", None)})
+                    if _low:
+                        log.info("[MomentumGate] %d carry BUY(s) below the %.0fth momentum percentile routed to "
+                                 "shadow, %d signal(s) kept", len(_low), _min_mom * 100, len(_kept))
+                    enriched_signals = _kept
+                except Exception as _mg_exc:
+                    log.warning("[MomentumGate] skipped: %s", _mg_exc)
+
                 try:
                     from audit.dta041_pit_discovery_evidence import get_pit_discovery_evidence_recorder
                     get_pit_discovery_evidence_recorder().record_kda_results(signals, _kda_results)
@@ -4980,6 +4999,16 @@ class MasterOrchestrator:
             )
             self._missed_monitor_cycles = 0
 
+        # ── Exits the broker already executed (its stop orders) are booked before the software
+        # stops are evaluated, so no second exit order is sent for shares that are gone.
+        try:
+            _stopped = self.order_manager.book_broker_stop_fills()
+            _stopped += self.order_manager.resolve_missing_positions()
+            if _stopped:
+                log.info("[Monitor] BrokerExit: recorded %d exit(s) executed at the broker.", len(_stopped))
+        except Exception as _bsf_exc:
+            log.warning("[Monitor] broker exit booking failed: %s", _bsf_exc)
+
         # ── Pass live prices to trade monitor so SL/target use real prices ──
         _check_all_ok = False   # FIX: initialise here so corruption-freeze guard
                                 # can read it even when _live_pf is empty, preventing
@@ -8161,6 +8190,8 @@ class MasterOrchestrator:
         # No human step at any transition. Self-inert until real outcome
         # data clears its guardrails (evidence volume + dynamic cooldown).
         try:
+            from research_governance.governor import require_running
+            require_running("kda_constant_refinement")
             from knowledge_authority.kda_constant_refinement_engine import run_daily_refinement_check
             _kda_cre = run_daily_refinement_check()
             _kda_cre_acted = {
@@ -8879,6 +8910,8 @@ class MasterOrchestrator:
             log.debug("[DebateVoteTracker] resolve error (non-critical): %s", _dvt_resolve_exc)
 
         try:
+            from research_governance.governor import require_running
+            require_running("debate_weight_refinement")
             from debate_system.debate_weight_refinement_engine import run_daily_refinement_check
             _dwre = run_daily_refinement_check()
             log.info("[DebateWRE] %s", _dwre.get("per_agent", {}))
@@ -8904,6 +8937,8 @@ class MasterOrchestrator:
         # Correctly stays WAITING_FOR_EVIDENCE below MIN_SAMPLE_FOR_VALIDATION
         # per (regime, strategy) pair -- see that module's docstring.
         try:
+            from research_governance.governor import require_running
+            require_running("trade_sliced_refiners")
             from strategy_lab.regime_map_refinement_engine import run_daily_refinement_check as _run_regime_map_check
             _rmre = _run_regime_map_check()
             log.info("[RegimeMapRE] %s", _rmre.get("per_pair", {}))
@@ -8912,6 +8947,8 @@ class MasterOrchestrator:
 
         # ── Self-learning #24: SHM regime-aware disabling refinement check ──
         try:
+            from research_governance.governor import require_running
+            require_running("trade_sliced_refiners")
             from trade_monitoring.strategy_regime_health_engine import run_daily_refinement_check as _run_shm_regime_check
             _shmre = _run_shm_regime_check()
             log.info("[SHMRegimeRE] %s", _shmre.get("per_pair", {}))
@@ -8929,6 +8966,8 @@ class MasterOrchestrator:
 
         # ── Self-learning #25: profile-aware governance auto-apply check ──
         try:
+            from research_governance.governor import require_running
+            require_running("trade_sliced_refiners")
             from trade_monitoring.strategy_profile_refinement_engine import run_daily_refinement_check as _run_profile_check
             _shmpre = _run_profile_check(self.strategy_health)
             log.info("[SHMProfileRE] %s", _shmpre.get("per_strategy", {}))
@@ -8937,6 +8976,8 @@ class MasterOrchestrator:
 
         # ── Self-learning #27: sizing bounds calibration refinement check ──
         try:
+            from research_governance.governor import require_running
+            require_running("trade_sliced_refiners")
             from learning_system.sizing_bounds_refinement_engine import run_daily_refinement_check as _run_sizing_check
             _sbre = _run_sizing_check()
             log.info("[SizingBoundsRE] %s", _sbre.get("state_status"))
@@ -8945,6 +8986,8 @@ class MasterOrchestrator:
 
         # ── Self-learning #29: Dynamic Target Expansion calibration check ──
         try:
+            from research_governance.governor import require_running
+            require_running("target_and_event_calibration")
             from learning_system.target_expansion_refinement_engine import run_daily_refinement_check as _run_tgt_check
             _tgtre = _run_tgt_check()
             log.info("[TargetExpansionRE] %s", _tgtre.get("state_status"))
@@ -8969,6 +9012,8 @@ class MasterOrchestrator:
 
         # ── Self-learning #32: Corporate events (Event Intelligence) ──
         try:
+            from research_governance.governor import require_running
+            require_running("target_and_event_calibration")
             from learning_system.corporate_event_refinement_engine import run_daily_refinement_check as _run_event_check
             _eventre = _run_event_check()
             log.info("[CorporateEventRE] %s", _eventre.get("state_status"))
@@ -8988,6 +9033,8 @@ class MasterOrchestrator:
         # See analysis/capital_reserve_readiness_engine.py for why the
         # actual swap mechanism is deliberately NOT built here.
         try:
+            from research_governance.governor import require_running
+            require_running("capital_reserve_readiness")
             from analysis.capital_reserve_readiness_engine import run_daily_readiness_check as _run_reserve_check
             _crre = _run_reserve_check()
             log.info("[CapitalReserveReadiness] status=%s", _crre.get("status"))
